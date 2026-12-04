@@ -18,6 +18,7 @@ import de.fgchamburg.vodhelper.core.http.JdkHttpClient
 import de.fgchamburg.vodhelper.core.project.FileProjectStore
 import de.fgchamburg.vodhelper.core.settings.AppDataDir
 import de.fgchamburg.vodhelper.core.settings.FileSettingsStore
+import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
 import de.fgchamburg.vodhelper.core.tools.VideoToolsChecker
 import de.fgchamburg.vodhelper.core.tools.VideoToolsLayout
@@ -33,8 +34,9 @@ fun main(args: Array<String>) {
     if (CHECK_TOOLS_FLAG in args) exitProcess(runCheckTools(checkTools(), checkToolsReportPath(args), ::println))
 
     val info = AppInfo.fromBuildConfig()
-    val twitchAuth = if (info.twitchConfigured) TwitchAuth(info.twitchClientId, JdkHttpClient(), SystemClock) else null
-    val accounts = Accounts.create(info, KeyringSecretStore(), twitchAuth)
+    val http = JdkHttpClient()
+    val twitchAuth = if (info.twitchConfigured) TwitchAuth(info.twitchClientId, http, SystemClock) else null
+    val accounts = Accounts.create(info, KeyringSecretStore(), twitchAuth, StartggApi(http))
     val settings = FileSettingsStore(AppDataDir.current())
     val projects = FileProjectStore()
     val saves = SaveQueue()
