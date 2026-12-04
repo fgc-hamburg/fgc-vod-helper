@@ -4,6 +4,7 @@ import de.fgchamburg.vodhelper.core.accounts.Account
 import de.fgchamburg.vodhelper.core.accounts.AccountCredential
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.accounts.StoredAccount
+import de.fgchamburg.vodhelper.core.project.StartggEvent
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,12 +39,37 @@ class StartggAccount(private val stored: StoredAccount, val api: StartggApi) : A
         val status = stored.status()
         if (status !is AccountStatus.Connected) return status
         val credential = stored.credential() ?: return AccountStatus.NotConnected
-        if (api.currentUser(credential.secret) == UserResult.Rejected) {
-            lock.withLock {
-                // Only when nobody saved a new token while start.gg answered.
-                if (stored.credential() == credential) stored.markNeedsReconnect()
-            }
-        }
+        if (api.currentUser(credential.secret) == UserResult.Rejected) markLost(credential)
         return stored.status()
     }
+
+    /** Loads the event at [link] with the stored token. A refused token is flagged, like in [checkStatus]. */
+    suspend fun loadEvent(link: String): EventLoad {
+        val slug = StartggEventLink.slug(link) ?: return EventLoad.Failed(StartggMessages.NOT_AN_EVENT_LINK)
+        val credential = stored.credential() ?: return EventLoad.Failed(StartggMessages.NOT_CONNECTED)
+        if (credential.needsReconnect) return EventLoad.Failed(StartggMessages.TOKEN_LOST)
+        return when (val result = api.event(credential.secret, slug)) {
+            is EventResult.Loaded -> EventLoad.Loaded(result.event)
+            EventResult.NotFound -> EventLoad.Failed(StartggMessages.EVENT_NOT_FOUND)
+            EventResult.Rejected -> {
+                markLost(credential)
+                EventLoad.Failed(StartggMessages.TOKEN_LOST)
+            }
+            EventResult.Offline -> EventLoad.Failed(StartggMessages.LOAD_OFFLINE)
+            is EventResult.Failed -> EventLoad.Failed(StartggMessages.loadFailed(result.reason))
+        }
+    }
+
+    private suspend fun markLost(credential: AccountCredential) {
+        lock.withLock {
+            // Only when nobody saved a new token while start.gg answered.
+            if (stored.credential() == credential) stored.markNeedsReconnect()
+        }
+    }
+}
+
+/** The result of loading an event's matches; [Failed.message] is ready to show. */
+sealed interface EventLoad {
+    data class Loaded(val event: StartggEvent) : EventLoad
+    data class Failed(val message: String) : EventLoad
 }
