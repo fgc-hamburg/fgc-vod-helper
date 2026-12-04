@@ -1,15 +1,24 @@
 package de.fgchamburg.vodhelper.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import de.fgchamburg.vodhelper.core.AppInfo
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -70,5 +79,42 @@ class SettingsScreenTest {
         setContent { SettingsScreen(info, statuses, report, { _, _ -> }, {}) }
 
         onNodeWithText("Missing. Reinstall the app to fix this.").assertExists()
+    }
+
+    @Test
+    fun `shows the check for update button`() = runComposeUiTest {
+        var calls = 0
+        setContent {
+            SettingsScreen(info, statuses, VideoToolsReport(readyStatuses()), { _, _ -> }, {}, onCheckForUpdate = { calls++ })
+        }
+
+        onNodeWithText("2026.10.26").assertExists()
+        onNodeWithText("Check for update").assertIsEnabled().performClick()
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `no update button where updating isn't possible`() = runComposeUiTest {
+        setContent { SettingsScreen(info, statuses, VideoToolsReport(readyStatuses()), { _, _ -> }, {}) }
+
+        onAllNodesWithText("Check for update").assertCountEquals(0)
+    }
+
+    @Test
+    fun `shows update progress and result`() = runComposeUiTest {
+        var state: YtDlpUpdateState by mutableStateOf(YtDlpUpdateState.Working)
+        setContent {
+            SettingsScreen(info, statuses, VideoToolsReport(readyStatuses()), { _, _ -> }, {}, state, onCheckForUpdate = {})
+        }
+
+        onNodeWithText("Looking for a newer yt-dlp…").assertExists()
+        onNodeWithText("Check for update").assertIsNotEnabled()
+
+        state = YtDlpUpdateState.Done(YtDlpUpdateResult.Failed("couldn't reach GitHub: timed out"))
+        onNodeWithText("Couldn't update yt-dlp (couldn't reach GitHub: timed out). The current version still works.").assertExists()
+        onNodeWithText("Check for update").assertIsEnabled()
+
+        state = YtDlpUpdateState.Done(YtDlpUpdateResult.Updated("2026.11.23"))
+        onNodeWithText("Updated yt-dlp to 2026.11.23. Downloads use the new version now.").assertExists()
     }
 }

@@ -14,7 +14,7 @@
 
 | # | Scope bullet | Verified by |
 |---|---|---|
-| 1 | Settings shows the current yt-dlp version and a "Check for update" button | `SettingsScreenTest.shows video tool versions` (version), `shows the check for update button`, `clicking check for update calls back`, `shows update progress and result`; `AppRootTest.check for update shows the result`; snapshots `10-settings.png`, `12-settings-checking-update.png`, `13-settings-updated.png`, `14-settings-update-failed.png` |
+| 1 | Settings shows the current yt-dlp version and a "Check for update" button | `SettingsScreenTest.shows video tool versions` (version), `shows the check for update button`, `clicking check for update calls back`, `shows update progress and result`; `AppRootTest.check for update shows the result`; snapshots `10-settings.png`, `20-settings-checking-update.png`, `21-settings-updated.png`, `22-settings-update-failed.png` |
 | 2 | Updating replaces only yt-dlp; exports are not affected | `YtDlpUpdaterTest.installs the newer release into app data` (bundled folder untouched, only `tools/yt-dlp` written), `VideoToolsLayoutTest.updated yt-dlp changes only the yt-dlp path` (ffmpeg/ffprobe/VLC paths unchanged) |
 | 3 | If the update fails, the previous version keeps working | `YtDlpUpdaterTest`: `a damaged download changes nothing`, `a release without our file changes nothing`, `a new copy that doesn't start changes nothing`, `a network failure changes nothing`, `a strange release name is refused`; each asserts the copy in use (`YtDlpUpdateStore.installed`) and its files are unchanged and no staging folder is left |
 | 4 | When a download fails in a way that looks like an outdated tool, the app suggests updating | `YtDlpErrorsTest` (real yt-dlp error lines → true; network, expired VOD, subscriber-only, disk full → false); `ToolMessagesTest.download failed suggests updating only for outdated errors`. There is no download step yet (FGC-10); FGC-10 shows `ToolMessages.downloadFailed` (decision posted on the ticket) |
@@ -61,7 +61,7 @@ Decisions (posted as a Linear comment on FGC-11):
 - [ ] `VideoToolsSection(report, update: YtDlpUpdateState = Idle, onCheckForUpdate: (() -> Unit)? = null)`; `SettingsScreen` passes them through (new params with defaults).
 - [ ] `AppRoot(…, updateYtDlp: (suspend () -> YtDlpUpdateResult)? = null)`; holds `YtDlpUpdateState`.
 - [ ] `Main`: store at `AppDataDir.current()/tools/yt-dlp`; `checkTools()` uses `withPreferredYtDlp`; `updateYtDlp` runs the updater with the current yt-dlp version from the report, then re-checks tools on `Updated`.
-- [ ] Tests: `SettingsScreenTest` (button, callback, states), `AppRootTest.check for update shows the result`. `UiSnapshots`: snapshots 12–14.
+- [ ] Tests: `SettingsScreenTest` (button, callback, states), `AppRootTest.check for update shows the result`. `UiSnapshots`: snapshots 20–22.
 
 ## Out of scope
 

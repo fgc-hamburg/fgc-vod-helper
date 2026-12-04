@@ -37,6 +37,10 @@ import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.startgg.StartggMessages
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
 import kotlinx.coroutines.awaitCancellation
+import de.fgchamburg.vodhelper.core.tools.ToolStatus
+import de.fgchamburg.vodhelper.core.tools.VideoTool
+import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -295,6 +299,30 @@ class AppRootTest {
 
         onNodeWithText("Back").performClick()
         onNodeWithText("New project").assertExists()
+    }
+
+    @Test
+    fun `check for update shows the result`() = runComposeUiTest {
+        settings.current = AppSettings(setupDone = true)
+        var calls = 0
+        val tools = VideoToolsReport(VideoTool.entries.associateWith { ToolStatus.Ready("1") } + (VideoTool.YT_DLP to ToolStatus.Ready("2026.10.26")))
+        setContent {
+            AppRoot(
+                info, tools, accounts, settings, projects, picker, saves, browser,
+                updateYtDlp = {
+                    calls++
+                    YtDlpUpdateResult.Updated("2026.11.23")
+                },
+            )
+        }
+        waitForStatuses()
+
+        onNodeWithText("Settings").performClick()
+        onNodeWithText("Check for update").performClick()
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("Updated yt-dlp to 2026.11.23. Downloads use the new version now.").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, calls)
     }
 
     private fun readyForProjects(recent: List<RecentProject> = emptyList()) {

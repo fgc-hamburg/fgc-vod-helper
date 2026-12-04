@@ -30,6 +30,8 @@ import de.fgchamburg.vodhelper.core.tools.VideoToolsLayout
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
 import de.fgchamburg.vodhelper.core.twitch.TwitchMessages
 import de.fgchamburg.vodhelper.core.twitch.TwitchSignInState
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
 import java.io.File
 import java.nio.file.Path
 import javax.imageio.ImageIO
@@ -152,9 +154,20 @@ class UiSnapshots {
         snapshot(outDir, "09-home-missing-account.png") {
             HomeScreen(info, missingStartgg, emptyList(), none2, {}, {}, none2, notice = null)
         }
-        snapshot(outDir, "10-settings.png") { SettingsScreen(info, all, realOrFakeReport(), noAction, {}) }
+        snapshot(outDir, "10-settings.png") { SettingsScreen(info, all, realOrFakeReport(), noAction, {}, onCheckForUpdate = none2) }
         snapshot(outDir, "11-home-no-projects.png") {
             HomeScreen(info, ready, emptyList(), none2, {}, {}, none2, notice = null)
+        }
+        snapshot(outDir, "20-settings-checking-update.png") {
+            SettingsScreen(info, all, VideoToolsReport(pinned), noAction, {}, YtDlpUpdateState.Working, none2)
+        }
+        snapshot(outDir, "21-settings-updated.png") {
+            val updated = VideoToolsReport(pinned + (VideoTool.YT_DLP to ToolStatus.Ready("2026.11.23")))
+            SettingsScreen(info, all, updated, noAction, {}, YtDlpUpdateState.Done(YtDlpUpdateResult.Updated("2026.11.23")), none2)
+        }
+        snapshot(outDir, "22-settings-update-failed.png") {
+            val failed = YtDlpUpdateResult.Failed("couldn't reach GitHub: connection timed out")
+            SettingsScreen(info, all, VideoToolsReport(pinned), noAction, {}, YtDlpUpdateState.Done(failed), none2)
         }
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import de.fgchamburg.vodhelper.core.AppInfo
+import de.fgchamburg.vodhelper.core.BuildConfig
 import de.fgchamburg.vodhelper.core.accounts.Accounts
 import de.fgchamburg.vodhelper.core.accounts.KeyringSecretStore
 import de.fgchamburg.vodhelper.core.SystemClock
@@ -20,14 +21,26 @@ import de.fgchamburg.vodhelper.core.settings.AppDataDir
 import de.fgchamburg.vodhelper.core.settings.FileSettingsStore
 import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
+import de.fgchamburg.vodhelper.core.tools.GitHubYtDlpReleases
+import de.fgchamburg.vodhelper.core.tools.HostOs
+import de.fgchamburg.vodhelper.core.tools.SystemProcessRunner
+import de.fgchamburg.vodhelper.core.tools.ToolStatus
+import de.fgchamburg.vodhelper.core.tools.VideoTool
 import de.fgchamburg.vodhelper.core.tools.VideoToolsChecker
 import de.fgchamburg.vodhelper.core.tools.VideoToolsLayout
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateStore
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
 
-private fun checkTools(): VideoToolsReport = VideoToolsChecker(VideoToolsLayout.fromSystem()).check()
+// yt-dlp updated from Settings lives in the app-data folder; the bundled copy stays as the fallback.
+private val ytDlpUpdates = YtDlpUpdateStore(AppDataDir.current().resolve("tools").resolve("yt-dlp"))
+
+private fun checkTools(): VideoToolsReport =
+    VideoToolsChecker(VideoToolsLayout.fromSystem()?.withPreferredYtDlp(ytDlpUpdates, BuildConfig.BUNDLED_YT_DLP_VERSION)).check()
 
 fun main(args: Array<String>) {
     // Handled before any Compose/AWT call so it works without a display.
@@ -45,6 +58,16 @@ fun main(args: Array<String>) {
     application {
         var tools by remember { mutableStateOf<VideoToolsReport?>(null) }
         LaunchedEffect(Unit) { tools = withContext(Dispatchers.IO) { checkTools() } }
+        val updateYtDlp: (suspend () -> YtDlpUpdateResult)? = HostOs.current()?.let { os ->
+            val updater = YtDlpUpdater(ytDlpUpdates, GitHubYtDlpReleases(), SystemProcessRunner(), os)
+            suspend {
+                val inUse = (tools?.statuses?.get(VideoTool.YT_DLP) as? ToolStatus.Ready)?.version
+                val result = withContext(Dispatchers.IO) { updater.update(inUse) }
+                // Re-check so Settings (and every later step) sees the copy now in use.
+                if (result is YtDlpUpdateResult.Updated) tools = withContext(Dispatchers.IO) { checkTools() }
+                result
+            }
+        }
         Window(
             onCloseRequest = {
                 saves.awaitIdle()
@@ -53,7 +76,7 @@ fun main(args: Array<String>) {
             title = "${info.name} ${info.version}",
             state = rememberWindowState(size = DpSize(1100.dp, 720.dp)),
         ) {
-            AppRoot(info, tools, accounts, settings, projects, SystemFolderPicker, saves, SystemBrowserOpener)
+            AppRoot(info, tools, accounts, settings, projects, SystemFolderPicker, saves, SystemBrowserOpener, updateYtDlp)
         }
     }
 }

@@ -20,6 +20,7 @@ object ToolMessages {
         report.statuses.map { (tool, status) -> "${tool.label}: ${describe(status)}" }
 
     const val CHECK_FOR_UPDATE = "Check for update"
+    const val WHY_UPDATE = "Downloads from Twitch stopped working? A newer yt-dlp usually fixes it."
     const val CHECKING_FOR_UPDATE = "Looking for a newer yt-dlp…"
     const val OUTDATED_HINT =
         "This usually means yt-dlp is out of date. Open Settings and click \"$CHECK_FOR_UPDATE\", then try again."
