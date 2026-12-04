@@ -33,6 +33,7 @@
 - **Token field is masked** (`PasswordVisualTransformation`): the screen may be streamed.
 - **Link** opens `https://www.start.gg/admin/profile/developer` through `BrowserOpener` (start.gg's docs link `start.gg/admin/profile/developer`, which redirects to `www.`). Not opened automatically: the user may already have a token.
 - **Wiring.** `Accounts.create(info, store, twitchAuth, startggApi)`; `Main` shares one `JdkHttpClient` between Twitch and start.gg. Without `startggApi` the start.gg row keeps the placeholder dialog (tests that don't care).
+- **Twitch polling fix (found while building).** With this ticket's new UI tests the app tests ran out of their 1 GB heap in random places. Cause: `TwitchAuth.awaitApproval` loops on `delay(interval * 1000)`, and `delay(0)` doesn't check for cancellation. FGC-5's `AppRootTest` uses interval 0 with a sign-in that is never approved, so after that test the loop kept running and recording fake requests until memory ran out. The loop now calls `ensureActive()` each round; regression test `TwitchAuthTest.cancelling stops polling even with a zero interval` reproduced the out-of-memory error before the fix. Real Twitch intervals are 5 s, so users weren't affected.
 - Reconnect text reuses FGC-5's generic "Access was lost. Reconnect to keep using <name>."
 
 ## Steps

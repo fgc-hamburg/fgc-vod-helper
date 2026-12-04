@@ -41,6 +41,16 @@ If the build has no Client ID, the Twitch row in Setup says "Not available in th
 
 The full step-by-step guide is in Linear: [Setup: Register the Twitch app](https://linear.app/xunfosechunfos/document/setup-register-the-twitch-app-37eb7504fd7e).
 
+## start.gg sign-in
+
+start.gg needs no build key. Each user connects with their own personal token:
+
+1. In Setup, click Connect on the start.gg row, then **Open start.gg developer settings** ([start.gg/admin/profile/developer](https://www.start.gg/admin/profile/developer)).
+2. Click "Create new token", give it any description, and copy the token. start.gg shows it only once.
+3. Paste it into the app and click Connect. The app asks start.gg who the token belongs to and saves it only if start.gg accepts it. Setup then shows your gamer tag.
+
+start.gg tokens expire after one year. When start.gg stops accepting the token (expired or deleted), the start.gg row says access was lost and offers Reconnect. Being offline doesn't count: the row stays connected.
+
 ## Bundled video tools
 
 The app ships with the video tools it needs, so nobody has to install them:
