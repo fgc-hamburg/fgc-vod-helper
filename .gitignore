@@ -11,3 +11,4 @@ media/
 .env.*
 !.env.example
 dist/
+.amp/portals/*
