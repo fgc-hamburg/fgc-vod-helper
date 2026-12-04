@@ -2,7 +2,10 @@ package de.fgchamburg.vodhelper.app
 
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -11,6 +14,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.SaveState
+import de.fgchamburg.vodhelper.core.vods.VodRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -26,7 +30,32 @@ class ProjectScreenTest {
         onNodeWithText("Weekly").assertExists()
         onNodeWithText("/v/Weekly").assertExists()
         onNodeWithText("All changes saved").assertExists()
-        onNodeWithText("Picking VODs comes in a later update.").assertExists()
+    }
+
+    @Test
+    fun `without vods it offers to pick them`() = runComposeUiTest {
+        var picks = 0
+        setContent { ProjectScreen(project, "/v/Weekly", SaveState.Saved, {}, {}, onPickVods = { picks++ }) }
+
+        onNodeWithText("No VODs picked yet. Pick the past broadcasts that belong to this event.").assertExists()
+        onNodeWithText("Pick VODs").performClick()
+        assertEquals(1, picks)
+    }
+
+    @Test
+    fun `shows picked vods numbered in the order given and offers to change them`() = runComposeUiTest {
+        val rows = listOf(
+            VodRow("9", "Weekly pt 1", "Sat 14 Nov 2026, 10:00", "1:00:00", "", "About 5 days left on Twitch", false),
+            VodRow("3", "Weekly pt 2", "Sat 14 Nov 2026, 14:00", "2:05:03", "", "About 2 days left on Twitch", true),
+        )
+        var picks = 0
+        setContent { ProjectScreen(project, "/v/Weekly", SaveState.Saved, {}, {}, vods = rows, onPickVods = { picks++ }) }
+
+        onNodeWithTag("picked-9").assert(hasAnyDescendant(hasText("1."))).assert(hasAnyDescendant(hasText("Weekly pt 1")))
+        onNodeWithTag("picked-3").assert(hasAnyDescendant(hasText("2."))).assert(hasAnyDescendant(hasText("About 2 days left on Twitch")))
+        onAllNodesWithText("Pick VODs").assertCountEquals(0)
+        onNodeWithText("Change VODs").performClick()
+        assertEquals(1, picks)
     }
 
     @Test

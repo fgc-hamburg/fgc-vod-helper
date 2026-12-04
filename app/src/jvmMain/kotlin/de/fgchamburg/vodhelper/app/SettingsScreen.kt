@@ -19,6 +19,7 @@ import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
+import de.fgchamburg.vodhelper.core.vods.VodExpiry
 
 @Composable
 fun SettingsScreen(
@@ -29,6 +30,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     ytDlpUpdate: YtDlpUpdateState = YtDlpUpdateState.Idle,
     onCheckForUpdate: (() -> Unit)? = null,
+    retentionDays: Int = VodExpiry.DEFAULT_RETENTION_DAYS,
+    onRetentionChange: (Int) -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -40,6 +43,7 @@ fun SettingsScreen(
         }
         Text("Settings", style = MaterialTheme.typography.headlineLarge)
         AccountsSection(statuses, onAction)
+        RetentionSection(retentionDays, onRetentionChange)
         VideoToolsSection(tools, ytDlpUpdate, onCheckForUpdate)
         Text(info.versionLabel, style = MaterialTheme.typography.bodyMedium)
     }

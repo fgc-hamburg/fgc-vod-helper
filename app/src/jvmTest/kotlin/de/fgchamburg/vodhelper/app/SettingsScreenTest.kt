@@ -5,6 +5,10 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -52,6 +56,18 @@ class SettingsScreenTest {
 
         onNodeWithText("Back").performClick()
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun `shows the twitch retention and choosing one calls back`() = runComposeUiTest {
+        val chosen = mutableListOf<Int>()
+        setContent { SettingsScreen(info, statuses, null, { _, _ -> }, {}, retentionDays = 14, onRetentionChange = { chosen += it }) }
+
+        onNodeWithText("How long Twitch keeps past broadcasts").assertExists()
+        onNode(isSelectable() and hasText("14 days (Twitch Affiliates)")).assertIsSelected()
+        onNode(isSelectable() and hasText("7 days (most channels)")).assertIsNotSelected()
+        onNodeWithText("60 days (Twitch Partners, or with Turbo or Prime)").performClick()
+        assertEquals(listOf(60), chosen)
     }
 
     @Test

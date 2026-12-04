@@ -37,6 +37,9 @@ class TwitchAccount(private val stored: StoredAccount, val auth: TwitchAuth) : A
         }
     }
 
+    /** The signed-in channel's Twitch user ID, or null when there is no sign-in (or it predates storing the ID). */
+    fun channelId(): String? = stored.credential()?.accountId
+
     /** A valid access token for an API call, renewed first when it is about to expire. */
     suspend fun accessToken(): TokenResult = lock.withLock {
         val credential = stored.credential() ?: return TokenResult.NotConnected

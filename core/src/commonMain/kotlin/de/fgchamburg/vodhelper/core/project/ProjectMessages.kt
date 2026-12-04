@@ -14,7 +14,6 @@ object ProjectMessages {
     const val CANCEL = "Cancel"
     const val NAME_REQUIRED = "Give the project a name."
     const val CLOSE_PROJECT = "Close project"
-    const val NEXT_STEP_PLACEHOLDER = "Picking VODs comes in a later update."
 
     /** Names the new folder only, so the wording is the same on every OS. Null when the name gives no folder. */
     fun willCreate(name: String): String? =

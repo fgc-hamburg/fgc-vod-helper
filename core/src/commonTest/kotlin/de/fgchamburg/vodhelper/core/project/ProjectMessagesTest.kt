@@ -18,7 +18,6 @@ class ProjectMessagesTest {
         assertEquals("Cancel", ProjectMessages.CANCEL)
         assertEquals("Give the project a name.", ProjectMessages.NAME_REQUIRED)
         assertEquals("Close project", ProjectMessages.CLOSE_PROJECT)
-        assertEquals("Picking VODs comes in a later update.", ProjectMessages.NEXT_STEP_PLACEHOLDER)
     }
 
     @Test fun `willCreate names the new folder`() {

@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
@@ -37,7 +40,15 @@ import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
 import de.fgchamburg.vodhelper.core.youtube.YoutubeMessages
 import de.fgchamburg.vodhelper.core.youtube.YoutubeSignInState
+import de.fgchamburg.vodhelper.core.project.Vod
+import de.fgchamburg.vodhelper.core.vods.VodLabels
+import de.fgchamburg.vodhelper.core.vods.VodMarks
+import de.fgchamburg.vodhelper.core.vods.VodMessages
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import java.awt.Color
+import java.awt.image.BufferedImage
 import java.io.File
+import java.time.ZoneId
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import kotlin.test.Test
@@ -67,10 +78,13 @@ class UiSnapshots {
     private val all = ready + (AccountKind.YOUTUBE to AccountStatus.Connected("FGC Hamburg"))
     private val missingStartgg = ready + (AccountKind.STARTGG to AccountStatus.NotConnected)
 
-    private fun snapshot(outDir: File, name: String, content: @Composable () -> Unit) = runComposeUiTest {
+    private fun snapshot(outDir: File, name: String, thumbnails: Int = 0, content: @Composable () -> Unit) = runComposeUiTest {
         setContent {
             Box(Modifier.size(1100.dp, 720.dp)) { AppTheme(content) }
         }
+        // Thumbnails load in the background; wait until [thumbnails] of them are on screen.
+        val isThumbnail = SemanticsMatcher("is a thumbnail") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("thumbnail-") == true }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(isThumbnail, useUnmergedTree = true).fetchSemanticsNodes().size >= thumbnails }
         val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
         ImageIO.write(image, "png", File(outDir, name))
     }
@@ -209,12 +223,57 @@ class UiSnapshots {
                     StartggEventSection(event, link, {}, loading = false, error = error, onLoad = {})
                 }
             }
-        snapshot(outDir, "30-project-link-event.png", eventProject(null, "$eventUrl/overview", null))
-        snapshot(outDir, "31-project-event-loaded.png", eventProject(event, eventUrl, null))
+        snapshot(outDir, "30-project-link-event.png", content = eventProject(null, "$eventUrl/overview", null))
+        snapshot(outDir, "31-project-event-loaded.png", content = eventProject(event, eventUrl, null))
         snapshot(
             outDir,
             "32-project-event-not-a-link.png",
-            eventProject(null, "start.gg/tournament/hamburg-weekly-13/details", StartggMessages.NOT_AN_EVENT_LINK),
+            content = eventProject(null, "start.gg/tournament/hamburg-weekly-13/details", StartggMessages.NOT_AN_EVENT_LINK),
         )
+
+        renderVodScreens(outDir, projectFolder)
+    }
+
+    /** Colour bars, one hue per VOD: a stand-in for Twitch thumbnails, made in code. */
+    private val colourBars = ThumbnailLoader { url ->
+        val hue = url.takeLast(2).toInt() * 0.37f
+        val image = BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB)
+        for (x in 0 until 320) {
+            val color = Color.HSBtoRGB(hue + (x / 40) * 0.125f, 0.55f, 0.85f)
+            for (y in 0 until 180) image.setRGB(x, y, if (y > 140) Color.HSBtoRGB(hue, 0.3f, 0.25f) else color)
+        }
+        image.toComposeImageBitmap()
+    }
+
+    private fun renderVodScreens(outDir: File, projectFolder: String) {
+        val labels = VodLabels(ZoneId.of("Europe/Berlin"))
+        val now = 1_794_733_201L // Sun 15 Nov 2026, 10:00 in Hamburg
+        val part1 = Vod("2301", "Hamburg Weekly #13 – SF6 pools", "2026-11-14T13:00:05Z", 9_131_000, "https://t/2301")
+        val part2 = Vod("2302", "Hamburg Weekly #13 – Top 8 (stream restarted)", "2026-11-14T15:41:12Z", 7_503_000, "https://t/2302")
+        val lastWeek = Vod("2290", "Hamburg Weekly #12", "2026-11-08T13:02:44Z", 21_600_000, "https://t/2290")
+        val older = Vod("2271", "Tekken 8 casuals", "2026-11-03T18:30:00Z", 5_400_000, "https://t/2271")
+        val listed = listOf(part2, part1, lastWeek, older).map { labels.row(it, 7, now) }
+        val picked = setOf(part1.id, part2.id)
+        val project = Project(name = "Hamburg Weekly #13", vods = listOf(part1, part2))
+        val pickedRows = project.vods.map { labels.row(it, 7, now) }
+
+        snapshot(outDir, "23-pick-vods.png", thumbnails = 4) {
+            VodPickerScreen(VodPickerContent.Ready(listed), picked, colourBars, {}, {}, {}, {})
+        }
+        snapshot(outDir, "24-project-with-vods.png", thumbnails = 2) {
+            ProjectScreen(project, projectFolder, SaveState.Saved, {}, {}, vods = pickedRows, thumbnails = colourBars)
+        }
+        snapshot(outDir, "25-remove-vod-warning.png", thumbnails = 4) {
+            VodPickerScreen(
+                VodPickerContent.Ready(listed), setOf(part1.id), colourBars, {}, {}, {}, {},
+                removals = listOf(VodMarks(part2, 5)),
+            )
+        }
+        snapshot(outDir, "26-pick-vods-offline.png") {
+            VodPickerScreen(VodPickerContent.Failed(VodMessages.OFFLINE), picked, colourBars, {}, {}, {}, {})
+        }
+        snapshot(outDir, "27-settings-retention.png") {
+            SettingsScreen(info, all, realOrFakeReport(), { _, _ -> }, {}, retentionDays = 14)
+        }
     }
 }

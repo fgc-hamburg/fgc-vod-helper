@@ -11,7 +11,11 @@ class ProjectJsonTest {
     private val sample = Project(
         name = "Hamburg Weekly #12",
         vods = listOf(
-            Vod("2301234567", "Weekly #12 pt 1", "2026-11-14T13:00:05Z", 7_200_000, "vods/2301234567.mp4", DownloadState.DONE),
+            Vod(
+                "2301234567", "Weekly #12 pt 1", "2026-11-14T13:00:05Z", 7_200_000,
+                "https://static-cdn.jtvnw.net/cf_vods/d1m7jfoe9zdc1j/abc/thumb/thumb0-320x180.jpg",
+                "vods/2301234567.mp4", DownloadState.DONE,
+            ),
         ),
         startggEvent = StartggEvent(
             "https://www.start.gg/tournament/hh-weekly-12/event/sf6",
@@ -29,7 +33,7 @@ class ProjectJsonTest {
     // Written by hand from the field order in the plan, not generated from the code.
     private val sampleGolden = """
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "name": "Hamburg Weekly #12",
     "vods": [
         {
@@ -37,6 +41,7 @@ class ProjectJsonTest {
             "title": "Weekly #12 pt 1",
             "broadcastStart": "2026-11-14T13:00:05Z",
             "lengthMillis": 7200000,
+            "thumbnailUrl": "https://static-cdn.jtvnw.net/cf_vods/d1m7jfoe9zdc1j/abc/thumb/thumb0-320x180.jpg",
             "localFile": "vods/2301234567.mp4",
             "download": "done"
         }
@@ -103,7 +108,7 @@ class ProjectJsonTest {
     fun `a new project writes every field`() {
         val expected = """
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "name": "Hamburg Weekly #12",
     "vods": [],
     "startggEvent": null,
@@ -130,7 +135,18 @@ class ProjectJsonTest {
 
     @Test
     fun `a newer schema version is refused`() {
-        assertEquals(ProjectDecodeResult.TooNew, ProjectJson.decode("""{"schemaVersion": 2, "name": "x"}"""))
+        assertEquals(ProjectDecodeResult.TooNew, ProjectJson.decode("""{"schemaVersion": 3, "name": "x"}"""))
+    }
+
+    @Test
+    fun `a version 1 file without thumbnails still loads`() {
+        val v1 = """{"schemaVersion": 1, "name": "x", "vods": [{"id": "1", "title": "t", "broadcastStart": "2026-11-14T13:00:05Z", "lengthMillis": 5}]}"""
+        val result = assertIs<ProjectDecodeResult.Ok>(ProjectJson.decode(v1))
+        assertEquals(listOf(Vod("1", "t", "2026-11-14T13:00:05Z", 5)), result.project.vods)
+        assertEquals("", result.project.vods.single().thumbnailUrl)
+        // Saved again, it is a version 2 file, so an older app says "update the app" instead of "damaged".
+        assertEquals(PROJECT_SCHEMA_VERSION, result.project.schemaVersion)
+        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 2,"))
     }
 
     @Test
