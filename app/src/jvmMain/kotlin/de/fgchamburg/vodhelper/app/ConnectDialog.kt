@@ -1,8 +1,5 @@
 package de.fgchamburg.vodhelper.app
 
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,30 +8,55 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import de.fgchamburg.vodhelper.core.accounts.Account
-import de.fgchamburg.vodhelper.core.accounts.AccountKind
-import de.fgchamburg.vodhelper.core.accounts.AccountMessages
 import de.fgchamburg.vodhelper.core.startgg.StartggAccount
 import de.fgchamburg.vodhelper.core.startgg.StartggConnectState
 import de.fgchamburg.vodhelper.core.twitch.TwitchAccount
 import de.fgchamburg.vodhelper.core.twitch.TwitchSignIn
 import de.fgchamburg.vodhelper.core.twitch.TwitchSignInState
+import de.fgchamburg.vodhelper.core.youtube.JdkLoopbackListener
+import de.fgchamburg.vodhelper.core.youtube.SecureSignInSecrets
+import de.fgchamburg.vodhelper.core.youtube.YoutubeAccount
+import de.fgchamburg.vodhelper.core.youtube.YoutubeSignIn
+import de.fgchamburg.vodhelper.core.youtube.YoutubeSignInState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The sign-in dialog for [kind]. Twitch and start.gg have their flows; YouTube is a placeholder until its ticket. */
+/**
+ * The sign-in dialog for [account]. An account without a sign-in flow (only in tests, or a build without
+ * the service's keys, which shows no Connect button) closes at once.
+ * [onSignedIn] runs when a sign-in that went through the browser finished, so the app can come back to the front.
+ */
 @Composable
-fun ConnectDialog(kind: AccountKind, account: Account?, openBrowser: BrowserOpener, onClose: () -> Unit) {
+fun ConnectDialog(account: Account?, openBrowser: BrowserOpener, onSignedIn: () -> Unit = {}, onClose: () -> Unit) {
     when (account) {
         is TwitchAccount -> TwitchConnect(account, openBrowser, onClose)
         is StartggAccount -> StartggConnect(account, openBrowser, onClose)
-        else -> AlertDialog(
-            onDismissRequest = onClose,
-            title = { Text(AccountMessages.connectTitle(kind)) },
-            text = { Text(AccountMessages.connectNotAvailableYet(kind)) },
-            confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
-        )
+        is YoutubeAccount -> YoutubeConnect(account, openBrowser, onSignedIn, onClose)
+        else -> LaunchedEffect(Unit) { onClose() }
     }
+}
+
+@Composable
+private fun YoutubeConnect(account: YoutubeAccount, openBrowser: BrowserOpener, onSignedIn: () -> Unit, onClose: () -> Unit) {
+    var state by remember { mutableStateOf<YoutubeSignInState>(YoutubeSignInState.Starting) }
+    var attempt by remember { mutableStateOf(0) }
+
+    // Leaving the dialog cancels this coroutine, which stops the local listener.
+    LaunchedEffect(attempt) {
+        state = YoutubeSignInState.Starting
+        withContext(Dispatchers.IO) {
+            YoutubeSignIn(account, SecureSignInSecrets, ::JdkLoopbackListener, openBrowser::open).run { state = it }
+        }
+        if (state is YoutubeSignInState.Connected) onSignedIn()
+    }
+
+    YoutubeConnectDialog(
+        state = state,
+        onOpenBrowser = openBrowser::open,
+        onTryAgain = { attempt++ },
+        onClose = onClose,
+    )
 }
 
 @Composable

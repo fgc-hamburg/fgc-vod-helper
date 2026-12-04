@@ -55,6 +55,7 @@ fun AppRoot(
     openBrowser: BrowserOpener,
     // Null where updating yt-dlp isn't possible (unsupported system); hides "Check for update".
     updateYtDlp: (suspend () -> YtDlpUpdateResult)? = null,
+    bringToFront: () -> Unit = {},
 ) {
     val initialSettings = remember { settings.load() }
     var screen by remember { mutableStateOf(if (initialSettings.setupDone) Screen.HOME else Screen.SETUP) }
@@ -299,7 +300,7 @@ fun AppRoot(
             }
         }
         connecting?.let { kind ->
-            ConnectDialog(kind, accounts.firstOrNull { it.kind == kind }, openBrowser) {
+            ConnectDialog(accounts.firstOrNull { it.kind == kind }, openBrowser, bringToFront) {
                 connecting = null
                 refreshCount++
             }

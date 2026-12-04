@@ -66,10 +66,6 @@ class AccountMessagesTest {
     @Test
     fun `connect dialog texts`() {
         assertEquals("Connect Twitch", AccountMessages.connectTitle(AccountKind.TWITCH))
-        assertEquals(
-            "Signing in to Twitch will be added in a later update.",
-            AccountMessages.connectNotAvailableYet(AccountKind.TWITCH),
-        )
         assertEquals("Accounts", AccountMessages.ACCOUNTS_HEADING)
         assertEquals("Checking accounts…", AccountMessages.CHECKING_ACCOUNTS)
     }

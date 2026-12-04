@@ -32,6 +32,7 @@ import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateStore
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdater
+import de.fgchamburg.vodhelper.core.youtube.YoutubeAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
@@ -52,7 +53,12 @@ fun main(args: Array<String>) {
     val info = AppInfo.fromBuildConfig()
     val http = JdkHttpClient()
     val twitchAuth = if (info.twitchConfigured) TwitchAuth(info.twitchClientId, http, SystemClock) else null
-    val accounts = Accounts.create(info, KeyringSecretStore(), twitchAuth, StartggApi(http))
+    val youtubeAuth = if (info.youtubeConfigured) {
+        YoutubeAuth(info.googleClientId, info.googleClientSecret, http, SystemClock)
+    } else {
+        null
+    }
+    val accounts = Accounts.create(info, KeyringSecretStore(), twitchAuth, StartggApi(http), youtubeAuth)
     val settings = FileSettingsStore(AppDataDir.current())
     val projects = FileProjectStore()
     val saves = SaveQueue()
@@ -79,7 +85,11 @@ fun main(args: Array<String>) {
             title = "${info.name} ${info.version}",
             state = rememberWindowState(size = DpSize(1100.dp, 720.dp)),
         ) {
-            AppRoot(info, tools, accounts, settings, projects, SystemFolderPicker, saves, SystemBrowserOpener, updateYtDlp)
+            AppRoot(info, tools, accounts, settings, projects, SystemFolderPicker, saves, SystemBrowserOpener, updateYtDlp) {
+                // After a browser sign-in, come back from the browser.
+                window.toFront()
+                window.requestFocus()
+            }
         }
     }
 }

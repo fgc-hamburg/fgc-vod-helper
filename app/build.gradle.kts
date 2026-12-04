@@ -111,7 +111,8 @@ compose.desktop {
             vendor = "FGC Hamburg"
 
             // From :app:suggestRuntimeModules; without these the packaged app can crash on a missing JDK module.
-            modules("java.instrument", "jdk.security.auth", "jdk.unsupported")
+            // jdk.httpserver: the local address Google's sign-in returns to (YouTube).
+            modules("java.instrument", "jdk.httpserver", "jdk.security.auth", "jdk.unsupported")
 
             macOS {
                 bundleID = "de.fgchamburg.vodhelper"
