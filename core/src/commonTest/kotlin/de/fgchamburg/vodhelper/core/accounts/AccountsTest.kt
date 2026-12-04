@@ -5,6 +5,8 @@ import kotlin.test.Test
 import de.fgchamburg.vodhelper.core.Clock
 import de.fgchamburg.vodhelper.core.http.FakeHttpClient
 import de.fgchamburg.vodhelper.core.http.HttpResponse
+import de.fgchamburg.vodhelper.core.startgg.StartggAccount
+import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.twitch.TwitchAccount
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,6 +58,14 @@ class AccountsTest {
     fun `without sign-in twitch stays a stored account`() {
         val accounts = Accounts.create(AppInfo.from("1.0.0", twitchClientId = "id"), InMemorySecretStore())
         assertIs<StoredAccount>(accounts.first())
+    }
+
+    @Test
+    fun `start gg checks tokens when its api is given`() {
+        val api = StartggApi(FakeHttpClient { HttpResponse(200, "{}") })
+        val accounts = Accounts.create(AppInfo.from("1.0.0"), InMemorySecretStore(), startggApi = api)
+        assertIs<StartggAccount>(accounts[1])
+        assertIs<StoredAccount>(Accounts.create(AppInfo.from("1.0.0"), InMemorySecretStore())[1])
     }
 
     private val broken = object : SecretStore {

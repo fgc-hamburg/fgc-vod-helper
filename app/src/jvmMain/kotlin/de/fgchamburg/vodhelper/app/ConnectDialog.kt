@@ -8,29 +8,56 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import de.fgchamburg.vodhelper.core.accounts.Account
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountMessages
+import de.fgchamburg.vodhelper.core.startgg.StartggAccount
+import de.fgchamburg.vodhelper.core.startgg.StartggConnectState
 import de.fgchamburg.vodhelper.core.twitch.TwitchAccount
 import de.fgchamburg.vodhelper.core.twitch.TwitchSignIn
 import de.fgchamburg.vodhelper.core.twitch.TwitchSignInState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The sign-in dialog for [kind]. Twitch has its flow; the others are placeholders until their tickets. */
+/** The sign-in dialog for [kind]. Twitch and start.gg have their flows; YouTube is a placeholder until its ticket. */
 @Composable
 fun ConnectDialog(kind: AccountKind, account: Account?, openBrowser: BrowserOpener, onClose: () -> Unit) {
-    if (account is TwitchAccount) {
-        TwitchConnect(account, openBrowser, onClose)
-    } else {
-        AlertDialog(
+    when (account) {
+        is TwitchAccount -> TwitchConnect(account, openBrowser, onClose)
+        is StartggAccount -> StartggConnect(account, openBrowser, onClose)
+        else -> AlertDialog(
             onDismissRequest = onClose,
             title = { Text(AccountMessages.connectTitle(kind)) },
             text = { Text(AccountMessages.connectNotAvailableYet(kind)) },
             confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
         )
     }
+}
+
+@Composable
+private fun StartggConnect(account: StartggAccount, openBrowser: BrowserOpener, onClose: () -> Unit) {
+    var token by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf<StartggConnectState>(StartggConnectState.Entering()) }
+    // Leaving the dialog cancels a running check.
+    val scope = rememberCoroutineScope()
+
+    StartggConnectDialog(
+        state = state,
+        token = token,
+        onTokenChange = {
+            token = it
+            if (state is StartggConnectState.Entering) state = StartggConnectState.Entering()
+        },
+        onOpenTokenPage = openBrowser::open,
+        onConnect = {
+            state = StartggConnectState.Checking
+            scope.launch { state = withContext(Dispatchers.IO) { account.connect(token) } }
+        },
+        onClose = onClose,
+    )
 }
 
 @Composable

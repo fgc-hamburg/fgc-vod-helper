@@ -6,7 +6,9 @@ import de.fgchamburg.vodhelper.core.http.HttpClient
 import de.fgchamburg.vodhelper.core.http.HttpRequest
 import de.fgchamburg.vodhelper.core.http.HttpResponse
 import de.fgchamburg.vodhelper.core.http.NetworkException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 
 sealed interface StartResult {
     data class Started(val code: DeviceCode) : StartResult
@@ -71,6 +73,8 @@ class TwitchAuth(private val clientId: String, private val http: HttpClient, val
     suspend fun awaitApproval(code: DeviceCode): ApprovalResult {
         var interval = code.intervalSeconds
         while (true) {
+            // delay(0) doesn't check for cancellation, so a zero interval would make the loop unstoppable.
+            currentCoroutineContext().ensureActive()
             delay(interval * 1000)
             if (clock.nowEpochSeconds() >= code.expiresAtEpochSeconds) return ApprovalResult.CodeExpired
             val response = try {

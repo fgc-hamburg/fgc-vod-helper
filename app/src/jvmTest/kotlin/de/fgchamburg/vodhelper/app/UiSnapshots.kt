@@ -20,6 +20,8 @@ import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.ProjectMessages
 import de.fgchamburg.vodhelper.core.project.SaveState
 import de.fgchamburg.vodhelper.core.settings.RecentProject
+import de.fgchamburg.vodhelper.core.startgg.StartggConnectState
+import de.fgchamburg.vodhelper.core.startgg.StartggMessages
 import de.fgchamburg.vodhelper.core.tools.HostOs
 import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
@@ -100,7 +102,7 @@ class UiSnapshots {
         snapshot(outDir, "07-setup-ready.png") { SetupScreen(ready, noAction, {}) }
         snapshot(outDir, "08-connect-dialog.png") {
             SetupScreen(none, noAction, {})
-            ConnectDialog(AccountKind.STARTGG, null, {}) {}
+            ConnectDialog(AccountKind.YOUTUBE, null, {}) {}
         }
         val twitchUri = "https://www.twitch.tv/activate?device-code=ABCDEFGH"
         snapshot(outDir, "12-twitch-code.png") {
@@ -124,6 +126,28 @@ class UiSnapshots {
         snapshot(outDir, "15-twitch-code-expired.png") {
             SetupScreen(none, noAction, {})
             TwitchConnectDialog(TwitchSignInState.Failed(TwitchMessages.CODE_EXPIRED), {}, {}, {})
+        }
+        snapshot(outDir, "16-startgg-token.png") {
+            SetupScreen(none, noAction, {})
+            StartggConnectDialog(StartggConnectState.Entering(), "", {}, {}, {}, {})
+        }
+        snapshot(outDir, "17-startgg-rejected.png") {
+            SetupScreen(none, noAction, {})
+            StartggConnectDialog(StartggConnectState.Entering(StartggMessages.REJECTED), "0123456789abcdef", {}, {}, {}, {})
+        }
+        snapshot(outDir, "18-startgg-connected.png") {
+            SetupScreen(none, noAction, {})
+            StartggConnectDialog(StartggConnectState.Connected("FGC Hamburg"), "0123456789abcdef", {}, {}, {}, {})
+        }
+        snapshot(outDir, "19-setup-startgg-reconnect.png") {
+            SetupScreen(
+                none + mapOf(
+                    AccountKind.TWITCH to AccountStatus.Connected("fgchamburg"),
+                    AccountKind.STARTGG to AccountStatus.NeedsReconnect("FGC Hamburg"),
+                ),
+                noAction,
+                {},
+            )
         }
         snapshot(outDir, "09-home-missing-account.png") {
             HomeScreen(info, missingStartgg, emptyList(), none2, {}, {}, none2, notice = null)

@@ -5,6 +5,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +33,8 @@ import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.settings.AppSettings
 import de.fgchamburg.vodhelper.core.settings.InMemorySettingsStore
 import de.fgchamburg.vodhelper.core.settings.RecentProject
+import de.fgchamburg.vodhelper.core.startgg.StartggApi
+import de.fgchamburg.vodhelper.core.startgg.StartggMessages
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
 import kotlinx.coroutines.awaitCancellation
 import kotlin.test.Test
@@ -61,10 +67,17 @@ class AppRootTest {
                 }
             TwitchAuth.USERS_URL -> HttpResponse(200, """{"data":[{"id":"1","login":"fgchamburg","display_name":"FGCHamburg"}]}""")
             TwitchAuth.VALIDATE_URL -> HttpResponse(200, "{}")
+            // start.gg accepts every token except "wrong" (pasted badly) and "expired" (stopped working).
+            StartggApi.API_URL ->
+                if (req.headers.toMap()["Authorization"] in listOf("Bearer wrong", "Bearer expired")) {
+                    HttpResponse(400, """{"success":false,"message":"Invalid authentication token"}""")
+                } else {
+                    HttpResponse(200, """{"data":{"currentUser":{"id":7,"slug":"user/abc","player":{"gamerTag":"Renato"}}}}""")
+                }
             else -> HttpResponse(404, "{}")
         }
     }
-    private val accounts = Accounts.create(info, store, TwitchAuth("cid", fakeHttp, Clock { 1_000 }))
+    private val accounts = Accounts.create(info, store, TwitchAuth("cid", fakeHttp, Clock { 1_000 }), StartggApi(fakeHttp))
     private val settings = InMemorySettingsStore()
     private val projects = InMemoryProjectStore()
     private val picker = FolderPicker { _, _ -> "/projects" }
@@ -122,11 +135,80 @@ class AppRootTest {
     fun `connect opens the sign-in dialog`() = runComposeUiTest {
         start()
 
-        onAllNodesWithText("Connect")[1].performClick()
-        onNodeWithText("Connect start.gg").assertExists()
+        onAllNodesWithText("Connect")[2].performClick()
+        onNodeWithText("Connect YouTube").assertExists()
         onNodeWithText("OK").performClick()
         waitForStatuses()
-        onAllNodesWithText("Connect start.gg").assertCountEquals(0)
+        onAllNodesWithText("Connect YouTube").assertCountEquals(0)
+    }
+
+    private val dialogConnect = hasText(StartggMessages.CONNECT) and hasAnyAncestor(isDialog())
+
+    private fun ComposeUiTest.pasteStartggToken(token: String) {
+        onAllNodesWithText("Connect")[1].performClick()
+        onNodeWithTag("startgg-token").performTextInput(token)
+        onNode(dialogConnect).performClick()
+    }
+
+    @Test
+    fun `connect start gg opens the token dialog`() = runComposeUiTest {
+        start()
+
+        onAllNodesWithText("Connect")[1].performClick()
+        onNodeWithText("Connect start.gg").assertExists()
+        onNodeWithText(StartggMessages.OPEN_TOKEN_PAGE).performClick()
+        assertEquals(listOf(StartggApi.TOKEN_PAGE_URL), opened)
+    }
+
+    @Test
+    fun `after a good start gg token setup shows the user name`() = runComposeUiTest {
+        start()
+
+        pasteStartggToken("good-token")
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Connected as Renato").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText(StartggMessages.DONE).performClick()
+
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("Connect start.gg").fetchSemanticsNodes().isEmpty() &&
+                onAllNodesWithText("Checking accounts…").fetchSemanticsNodes().isEmpty()
+        }
+        onNode(hasText("Connected as Renato") and hasAnyAncestor(hasTestTag("account-startgg"))).assertExists()
+        assertTrue("good-token" in store.get("startgg")!!)
+    }
+
+    @Test
+    fun `wrong start gg token is not saved`() = runComposeUiTest {
+        start()
+
+        pasteStartggToken("wrong")
+
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(StartggMessages.REJECTED).fetchSemanticsNodes().isNotEmpty() }
+        assertNull(store.get("startgg"))
+
+        // Pasting again clears the old complaint.
+        onNodeWithTag("startgg-token").performTextReplacement("good-token")
+        onAllNodesWithText(StartggMessages.REJECTED).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a start gg token that stopped working asks to reconnect`() = runComposeUiTest {
+        accounts.first { it.kind == AccountKind.STARTGG }.save(AccountCredential("Renato", "expired", accountId = "7"))
+        start()
+
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("Access was lost. Reconnect to keep using Renato.").fetchSemanticsNodes().isNotEmpty()
+        }
+        onNode(hasText("Reconnect") and hasAnyAncestor(hasTestTag("account-startgg"))).performClick()
+        onNodeWithTag("startgg-token").performTextInput("new-token")
+        onNode(dialogConnect).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(StartggMessages.DONE).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText(StartggMessages.DONE).performClick()
+
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("Connected as Renato").fetchSemanticsNodes().isNotEmpty() &&
+                onAllNodesWithText("Checking accounts…").fetchSemanticsNodes().isEmpty()
+        }
+        onAllNodesWithText("Access was lost. Reconnect to keep using Renato.").assertCountEquals(0)
     }
 
     @Test
