@@ -237,6 +237,45 @@ class YtDlpUpdaterTest {
     }
 
     @Test
+    fun `an unreadable checksum file fails cleanly`() {
+        installPrevious()
+        val before = snapshot(storeDir)
+        releases.publish("2026.12.01")
+        releases.files["2026.12.01/SHA2-256SUMS"] = { byteArrayOf(0xC3.toByte(), 0x28, 0xFF.toByte()) } // not UTF-8
+
+        val result = updater().update("2026.11.23")
+        assertTrue(result is YtDlpUpdateResult.Failed && result.reason.startsWith("couldn't download it"), "$result")
+        assertPreviousStillInUse(before)
+    }
+
+    @Test
+    fun `a failure when yt-dlp was already broken doesn't claim it still works`() {
+        releases.latest = { throw IOException("connection reset") }
+
+        assertEquals(
+            YtDlpUpdateResult.Failed("couldn't reach GitHub: connection reset", previousStillWorks = false),
+            updater().update(null),
+        )
+    }
+
+    @Test
+    fun `reinstalling the version in use goes into a new folder`() {
+        installPrevious()
+        releases.latest = { "2026.11.23" }
+        val inUse = storeDir.resolve("2026.11.23")
+        // The check after the first run said broken (e.g. it timed out), so the version in use is unknown.
+        runAnswer = { launcher ->
+            assertEquals("yt-dlp 2026.11.23", inUse.resolve("yt-dlp_macos").readText(), "copy in use untouched while installing")
+            ProcessResult(0, launcher.readText().removePrefix("yt-dlp ") + "\n")
+        }
+
+        assertEquals(YtDlpUpdateResult.Updated("2026.11.23"), updater().update(null))
+
+        assertEquals(InstalledYtDlp("2026.11.23", storeDir.resolve("2026.11.23-1")), store.installed(HostOs.MAC))
+        assertEquals(setOf("current.txt", "2026.11.23-1"), storeEntries())
+    }
+
+    @Test
     fun `a strange release name is refused`() {
         installPrevious()
         val before = snapshot(storeDir)

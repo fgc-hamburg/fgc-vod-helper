@@ -78,6 +78,10 @@ class ToolMessagesTest {
             "Couldn't update yt-dlp (the download was damaged). The current version still works.",
             ToolMessages.updateResult(YtDlpUpdateResult.Failed("the download was damaged")),
         )
+        assertEquals(
+            "Couldn't update yt-dlp (the download was damaged).",
+            ToolMessages.updateResult(YtDlpUpdateResult.Failed("the download was damaged", previousStillWorks = false)),
+        )
     }
 
     @Test

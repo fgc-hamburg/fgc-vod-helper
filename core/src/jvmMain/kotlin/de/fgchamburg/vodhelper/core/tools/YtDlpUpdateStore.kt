@@ -11,9 +11,10 @@ import kotlin.io.path.name
 data class InstalledYtDlp(val version: String, val dir: Path)
 
 /**
- * The yt-dlp copies updated from Settings, in `<app data>/tools/yt-dlp`: one folder per version and
- * `current.txt` naming the one in use. `current.txt` is only switched (atomically) once the new folder is
- * complete and has run, so a failed or interrupted update never changes the copy in use.
+ * The yt-dlp copies updated from Settings, in `<app data>/tools/yt-dlp`: one folder per install, named after
+ * its version (`2026.11.23`, or `2026.11.23-1` when reinstalled), and `current.txt` naming the one in use.
+ * `current.txt` is only switched (atomically) once the new folder is complete and has run, and a folder is
+ * never written to once installed, so a failed or interrupted update never changes the copy in use.
  */
 @OptIn(ExperimentalPathApi::class)
 class YtDlpUpdateStore(val dir: Path) {
@@ -21,11 +22,10 @@ class YtDlpUpdateStore(val dir: Path) {
 
     /** The copy in use, or null when there is none (or it is incomplete). */
     fun installed(os: HostOs): InstalledYtDlp? {
-        val text = runCatching { Files.readString(marker) }.getOrNull() ?: return null
-        val version = ToolVersionParser.ytDlp(text) ?: return null
-        val folder = dir.resolve(version)
+        val folderName = currentFolderName() ?: return null
+        val folder = dir.resolve(folderName)
         if (!Files.isRegularFile(folder.resolve(VideoToolsLayout.ytDlpLauncher(os)))) return null
-        return InstalledYtDlp(version, folder)
+        return InstalledYtDlp(folderName.substringBefore('-'), folder)
     }
 
     /** An empty folder inside [dir] to download and unpack into; [install] moves it into place. */
@@ -34,15 +34,15 @@ class YtDlpUpdateStore(val dir: Path) {
         return Files.createTempDirectory(dir, STAGING_PREFIX)
     }
 
-    /** Moves the complete folder [staged] into place as [version] and makes it the copy in use. */
+    /** Moves the complete folder [staged] into place for [version] and makes it the copy in use. */
     fun install(staged: Path, version: String) {
-        val target = dir.resolve(version)
-        // A folder of this version that isn't in use is left over from an earlier attempt.
-        if (Files.exists(target)) target.deleteRecursively()
-        Files.move(staged, target, ATOMIC_MOVE)
+        // Never reuse a folder: the copy in use may already be named after this version.
+        val folderName = (sequenceOf(version) + generateSequence(1) { it + 1 }.map { "$version-$it" })
+            .first { !Files.exists(dir.resolve(it)) }
+        Files.move(staged, dir.resolve(folderName), ATOMIC_MOVE)
         val tmp = Files.createTempFile(dir, "current", ".tmp")
         try {
-            Files.writeString(tmp, version + "\n")
+            Files.writeString(tmp, folderName + "\n")
             Files.move(tmp, marker, ATOMIC_MOVE, REPLACE_EXISTING)
         } finally {
             Files.deleteIfExists(tmp)
@@ -50,19 +50,25 @@ class YtDlpUpdateStore(val dir: Path) {
     }
 
     /**
-     * Deletes everything except the copy in use: older versions and leftovers of interrupted updates.
+     * Deletes everything except the copy in use: older installs and leftovers of interrupted updates.
      * Best effort: a running yt-dlp can keep its files locked on Windows; those go next time.
      */
     fun removeUnused() {
         if (!Files.isDirectory(dir)) return
-        val keep = runCatching { Files.readString(marker) }.getOrNull()?.let(ToolVersionParser::ytDlp)
+        val keep = currentFolderName()
         Files.list(dir).use { it.toList() }
             .filter { it.name != MARKER && it.name != keep }
             .forEach { runCatching { it.deleteRecursively() } }
     }
 
+    private fun currentFolderName(): String? {
+        val text = runCatching { Files.readString(marker) }.getOrNull()?.trim() ?: return null
+        return text.takeIf { FOLDER_NAME.matches(it) }
+    }
+
     private companion object {
         const val MARKER = "current.txt"
         const val STAGING_PREFIX = ".staging-"
+        val FOLDER_NAME = Regex("""^\d{4}\.\d{2}\.\d{2}(\.\d+)?(-\d+)?$""")
     }
 }

@@ -37,7 +37,10 @@ class YtDlpUpdater(
             YtDlpUpdateResult.Updated(latest)
         }
     } catch (e: Failure) {
-        YtDlpUpdateResult.Failed(e.reason)
+        YtDlpUpdateResult.Failed(e.reason, previousStillWorks = currentVersion != null)
+    } catch (e: Exception) {
+        // Anything unforeseen still ends as a clean failure, so Settings never stays on "Looking…".
+        YtDlpUpdateResult.Failed(e.message ?: e::class.simpleName ?: "unknown error", previousStillWorks = currentVersion != null)
     }
 
     private fun install(version: String) {
@@ -49,10 +52,11 @@ class YtDlpUpdater(
             val downloadFailed = { e: Exception -> "couldn't download it: ${e.message ?: e::class.simpleName}" }
             val sumsFile = staging.resolve("SHA2-256SUMS")
             step(downloadFailed) { releases.download(version, "SHA2-256SUMS", sumsFile) }
-            val expected = Sha256Sums.parse(Files.readString(sumsFile))[asset] ?: throw Failure("the release has no $asset")
+            val sums = step(downloadFailed) { Sha256Sums.parse(Files.readString(sumsFile)) }
+            val expected = sums[asset] ?: throw Failure("the release has no $asset")
             val zip = staging.resolve(asset)
             step(downloadFailed) { releases.download(version, asset, zip) }
-            if (sha256(zip) != expected) throw Failure("the download was damaged")
+            if (step(downloadFailed) { sha256(zip) } != expected) throw Failure("the download was damaged")
 
             val unpacked = staging.resolve("unpacked")
             step({ "couldn't unpack it" }) { unzip(zip, unpacked) }

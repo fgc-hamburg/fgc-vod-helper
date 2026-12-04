@@ -28,7 +28,8 @@ object ToolMessages {
     fun updateResult(result: YtDlpUpdateResult): String = when (result) {
         is YtDlpUpdateResult.UpToDate -> "yt-dlp is up to date (${result.version})."
         is YtDlpUpdateResult.Updated -> "Updated yt-dlp to ${result.version}. Downloads use the new version now."
-        is YtDlpUpdateResult.Failed -> "Couldn't update yt-dlp (${result.reason}). The current version still works."
+        is YtDlpUpdateResult.Failed ->
+            "Couldn't update yt-dlp (${result.reason})." + if (result.previousStillWorks) " The current version still works." else ""
     }
 
     /** For the download step: [reason] in plain words, plus the update hint when yt-dlp's [output] looks outdated. */

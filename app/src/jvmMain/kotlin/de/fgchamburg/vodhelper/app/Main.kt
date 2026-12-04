@@ -42,9 +42,12 @@ private val ytDlpUpdates = YtDlpUpdateStore(AppDataDir.current().resolve("tools"
 private fun checkTools(): VideoToolsReport =
     VideoToolsChecker(VideoToolsLayout.fromSystem()?.withPreferredYtDlp(ytDlpUpdates, BuildConfig.BUNDLED_YT_DLP_VERSION)).check()
 
+// `make verify-package` checks what the installer ships, so it never looks at an updated copy.
+private fun checkBundledTools(): VideoToolsReport = VideoToolsChecker(VideoToolsLayout.fromSystem()).check()
+
 fun main(args: Array<String>) {
     // Handled before any Compose/AWT call so it works without a display.
-    if (CHECK_TOOLS_FLAG in args) exitProcess(runCheckTools(checkTools(), checkToolsReportPath(args), ::println))
+    if (CHECK_TOOLS_FLAG in args) exitProcess(runCheckTools(checkBundledTools(), checkToolsReportPath(args), ::println))
 
     val info = AppInfo.fromBuildConfig()
     val http = JdkHttpClient()

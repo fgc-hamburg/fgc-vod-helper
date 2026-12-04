@@ -28,8 +28,8 @@ Decisions (posted as a Linear comment on FGC-11):
 - **One click.** "Check for update" looks up the latest release and, if newer than the version in use, installs it straight away. Result text: up to date / updated to X / couldn't update (reason), the current version still works.
 - **Same build as bundled.** Download `yt-dlp_macos.zip` (macOS) or `yt-dlp_win.zip` (Windows) from `https://github.com/yt-dlp/yt-dlp/releases/download/<version>/<asset>`, the folder build the app already ships (fast start). Latest version from `https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest` (`tag_name`). Checksum from the same release's `SHA2-256SUMS`.
 - **Where it lives.** `<AppDataDir>/tools/yt-dlp/`:
-  - `<version>/` — the unpacked folder build (`yt-dlp_macos` or `yt-dlp.exe` next to `_internal/`)
-  - `current.txt` — the version in use, one line. Written atomically (temp + `ATOMIC_MOVE`), only after the new folder is in place and has run.
+  - `<version>/` — the unpacked folder build (`yt-dlp_macos` or `yt-dlp.exe` next to `_internal/`). Reinstalling a version that's already there goes into `<version>-1`, `-2`, …: an installed folder is never deleted or rewritten while it may be in use (self-review finding).
+  - `current.txt` — the folder in use, one line. Written atomically (temp + `ATOMIC_MOVE`), only after the new folder is in place and has run.
   - `.staging-*` — temp folders during an update; always deleted, leftovers deleted by the next update.
 - **Install order (all-or-nothing):** latest tag must match the yt-dlp version format (else refused: it becomes a folder name) → if not newer than the version in use → `UpToDate` → download `SHA2-256SUMS` and the asset into a staging folder → SHA-256 must match → unzip (zip-slip guarded; set the launcher executable on macOS) → run `<launcher> --version`, output must parse to the tag → rename staging folder to `<version>/` → write `current.txt` → delete other version folders (best effort: a running yt-dlp on Windows may lock one; leftovers are harmless). Any exception before the marker is written → `Failed(reason)`, marker unchanged.
 - **Which copy is used.** `VideoToolsLayout` gets `ytDlpDir` (default `root/yt-dlp`). `VideoToolsLayout.withPreferredYtDlp(store, bundledVersion)` points it at the updated folder when `store.installed()` is strictly newer than the bundled version. Bundled version comes from a new BuildConfig field `BUNDLED_YT_DLP_VERSION` (= `VideoToolPins.YT_DLP_VERSION`), so the app doesn't run yt-dlp twice at start. After a newer app release bundles a newer yt-dlp, the bundled one wins.
@@ -63,6 +63,13 @@ Decisions (posted as a Linear comment on FGC-11):
 - [ ] `Main`: store at `AppDataDir.current()/tools/yt-dlp`; `checkTools()` uses `withPreferredYtDlp`; `updateYtDlp` runs the updater with the current yt-dlp version from the report, then re-checks tools on `Updated`.
 - [ ] Tests: `SettingsScreenTest` (button, callback, states), `AppRootTest.check for update shows the result`. `UiSnapshots`: snapshots 20–22.
 
+## Self-review changes
+
+- Any unexpected error ends as a clean failure (Settings never stays on "Looking…"); reading the checksum file and hashing the zip are covered too.
+- The file download has a 10-minute limit on the whole body, not only on the answer's start.
+- `--check-tools` (used by `make verify-package`) checks only the bundled tools, never an updated copy.
+- A failure when yt-dlp was already missing or broken doesn't say "The current version still works".
+
 ## Out of scope
 
 - Showing the hint on a real failed download: FGC-10 (Download picked VODs) calls `ToolMessages.downloadFailed`.
@@ -70,3 +77,5 @@ Decisions (posted as a Linear comment on FGC-11):
 - Checking the release's GPG signature (`SHA2-256SUMS.sig`); the checksum file comes from the same HTTPS GitHub release.
 - Automatic update checks in the background or on start.
 - Falling back to the bundled copy when an already-installed update later stops working.
+- FGC-10: once downloads exist, don't remove the previous yt-dlp folder while a download started from it is running (or block updating during downloads).
+- "Updated … Downloads use the new version now" is shown even if the re-check right after says the new copy is broken (it only passes the same `--version` run moments earlier).

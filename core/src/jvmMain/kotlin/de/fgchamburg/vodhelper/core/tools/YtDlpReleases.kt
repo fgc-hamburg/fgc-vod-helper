@@ -11,6 +11,9 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** yt-dlp's published releases. Tests use a fake. */
 interface YtDlpReleases {
@@ -37,8 +40,18 @@ class GitHubYtDlpReleases(
     }
 
     override fun download(version: String, asset: String, target: Path) {
-        val request = request("$DOWNLOAD_URL/$version/$asset", Duration.ofMinutes(10)).build()
-        val response = http.send(request, HttpResponse.BodyHandlers.ofFile(target))
+        val request = request("$DOWNLOAD_URL/$version/$asset", Duration.ofMinutes(1)).build()
+        // The request timeout only covers the answer's start, so the whole file gets its own limit:
+        // a connection that stalls halfway must not leave "Check for update" waiting forever.
+        val future = http.sendAsync(request, HttpResponse.BodyHandlers.ofFile(target))
+        val response = try {
+            future.get(10, TimeUnit.MINUTES)
+        } catch (e: TimeoutException) {
+            future.cancel(true)
+            throw IOException("the download took longer than 10 minutes")
+        } catch (e: ExecutionException) {
+            throw e.cause as? IOException ?: IOException(e.cause?.message ?: "download failed")
+        }
         if (response.statusCode() != 200) Files.deleteIfExists(target)
         checkOk(response.statusCode())
     }
