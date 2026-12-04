@@ -1,7 +1,13 @@
 package de.fgchamburg.vodhelper.core.tools
 
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.createDirectories
+import kotlin.io.path.createFile
+import kotlin.io.path.deleteRecursively
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -52,6 +58,41 @@ class VideoToolsLayoutTest {
             assertNull(VideoToolsLayout.fromSystem())
         } finally {
             if (saved != null) System.setProperty(key, saved) else System.clearProperty(key)
+        }
+    }
+
+    @Test
+    fun `updated yt-dlp changes only the yt-dlp path`() {
+        val bundled = VideoToolsLayout(root, HostOs.MAC)
+        val updated = VideoToolsLayout(root, HostOs.MAC, ytDlpDir = Paths.get("data/2026.11.23"))
+        assertEquals(Paths.get("data/2026.11.23/yt-dlp_macos"), updated.executable(VideoTool.YT_DLP))
+        assertEquals(bundled.executable(VideoTool.FFMPEG), updated.executable(VideoTool.FFMPEG))
+        assertEquals(bundled.executable(VideoTool.FFPROBE), updated.executable(VideoTool.FFPROBE))
+        assertEquals(bundled.vlcLibraries, updated.vlcLibraries)
+        assertEquals(bundled.vlcPluginDir, updated.vlcPluginDir)
+    }
+
+    @OptIn(ExperimentalPathApi::class)
+    @Test
+    fun `prefers the newer of bundled and updated yt-dlp`() {
+        val data = Files.createTempDirectory("yt-dlp-updates")
+        try {
+            val store = YtDlpUpdateStore(data)
+            val bundled = VideoToolsLayout(root, HostOs.MAC)
+            assertEquals(bundled, bundled.withPreferredYtDlp(store, "2026.10.26"), "nothing installed")
+
+            data.resolve("2026.11.23").createDirectories().resolve("yt-dlp_macos").createFile()
+            data.resolve("current.txt").writeText("2026.11.23\n")
+            assertEquals(data.resolve("2026.11.23"), bundled.withPreferredYtDlp(store, "2026.10.26").ytDlpDir)
+            assertEquals(bundled, bundled.withPreferredYtDlp(store, "2026.11.23"), "same version: bundled")
+            assertEquals(bundled, bundled.withPreferredYtDlp(store, "2026.12.01"), "newer app release: bundled")
+
+            data.resolve("current.txt").writeText("../../somewhere")
+            assertEquals(bundled, bundled.withPreferredYtDlp(store, "2026.10.26"), "marker isn't a version")
+            data.resolve("current.txt").writeText("2026.11.30")
+            assertEquals(bundled, bundled.withPreferredYtDlp(store, "2026.10.26"), "marker names a missing folder")
+        } finally {
+            data.deleteRecursively()
         }
     }
 }

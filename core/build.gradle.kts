@@ -26,7 +26,7 @@ kotlin {
     }
 }
 
-/** Writes BuildConfig.kt: the app version and build-time keys. Never committed. */
+/** Writes BuildConfig.kt: the app version, the bundled yt-dlp version and build-time keys. Never committed. */
 abstract class GenerateBuildConfig : DefaultTask() {
     @get:Input
     abstract val values: MapProperty<String, String>
@@ -62,6 +62,8 @@ fun key(name: String): Provider<String> =
 
 val generateBuildConfig by tasks.registering(GenerateBuildConfig::class) {
     values.put("VERSION", project.version.toString())
+    // Lets the app choose between the bundled yt-dlp and one updated from Settings without running both.
+    values.put("BUNDLED_YT_DLP_VERSION", de.fgchamburg.vodhelper.buildlogic.VideoToolPins.YT_DLP_VERSION)
     listOf("TWITCH_CLIENT_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET").forEach { values.put(it, key(it)) }
     outputDir.set(layout.buildDirectory.dir("generated/buildconfig"))
 }

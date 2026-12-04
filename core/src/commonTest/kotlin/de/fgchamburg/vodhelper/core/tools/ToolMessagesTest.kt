@@ -66,4 +66,34 @@ class ToolMessagesTest {
             ToolMessages.summaryLines(report),
         )
     }
+
+    @Test
+    fun `update results`() {
+        assertEquals("yt-dlp is up to date (2026.10.26).", ToolMessages.updateResult(YtDlpUpdateResult.UpToDate("2026.10.26")))
+        assertEquals(
+            "Updated yt-dlp to 2026.11.23. Downloads use the new version now.",
+            ToolMessages.updateResult(YtDlpUpdateResult.Updated("2026.11.23")),
+        )
+        assertEquals(
+            "Couldn't update yt-dlp (the download was damaged). The current version still works.",
+            ToolMessages.updateResult(YtDlpUpdateResult.Failed("the download was damaged")),
+        )
+        assertEquals(
+            "Couldn't update yt-dlp (the download was damaged).",
+            ToolMessages.updateResult(YtDlpUpdateResult.Failed("the download was damaged", previousStillWorks = false)),
+        )
+    }
+
+    @Test
+    fun `download failed suggests updating only for outdated errors`() {
+        assertEquals(
+            "Download failed: yt-dlp stopped with error code 1. This usually means yt-dlp is out of date. " +
+                "Open Settings and click \"Check for update\", then try again.",
+            ToolMessages.downloadFailed("yt-dlp stopped with error code 1", "ERROR: [twitch:vod] 1: Unable to extract video data"),
+        )
+        assertEquals(
+            "Download failed: yt-dlp stopped with error code 1.",
+            ToolMessages.downloadFailed("yt-dlp stopped with error code 1", "ERROR: Read timed out."),
+        )
+    }
 }

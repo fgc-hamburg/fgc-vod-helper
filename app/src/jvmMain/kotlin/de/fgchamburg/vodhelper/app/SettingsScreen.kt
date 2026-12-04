@@ -18,6 +18,7 @@ import de.fgchamburg.vodhelper.core.accounts.AccountAction
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
 
 @Composable
 fun SettingsScreen(
@@ -26,6 +27,8 @@ fun SettingsScreen(
     tools: VideoToolsReport?,
     onAction: (AccountKind, AccountAction) -> Unit,
     onBack: () -> Unit,
+    ytDlpUpdate: YtDlpUpdateState = YtDlpUpdateState.Idle,
+    onCheckForUpdate: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -37,7 +40,7 @@ fun SettingsScreen(
         }
         Text("Settings", style = MaterialTheme.typography.headlineLarge)
         AccountsSection(statuses, onAction)
-        VideoToolsSection(tools)
+        VideoToolsSection(tools, ytDlpUpdate, onCheckForUpdate)
         Text(info.versionLabel, style = MaterialTheme.typography.bodyMedium)
     }
 }

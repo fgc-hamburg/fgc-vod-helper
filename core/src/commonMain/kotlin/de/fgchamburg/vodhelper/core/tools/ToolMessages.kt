@@ -18,4 +18,21 @@ object ToolMessages {
 
     fun summaryLines(report: VideoToolsReport): List<String> =
         report.statuses.map { (tool, status) -> "${tool.label}: ${describe(status)}" }
+
+    const val CHECK_FOR_UPDATE = "Check for update"
+    const val WHY_UPDATE = "Downloads from Twitch stopped working? A newer yt-dlp usually fixes it."
+    const val CHECKING_FOR_UPDATE = "Looking for a newer yt-dlp…"
+    const val OUTDATED_HINT =
+        "This usually means yt-dlp is out of date. Open Settings and click \"$CHECK_FOR_UPDATE\", then try again."
+
+    fun updateResult(result: YtDlpUpdateResult): String = when (result) {
+        is YtDlpUpdateResult.UpToDate -> "yt-dlp is up to date (${result.version})."
+        is YtDlpUpdateResult.Updated -> "Updated yt-dlp to ${result.version}. Downloads use the new version now."
+        is YtDlpUpdateResult.Failed ->
+            "Couldn't update yt-dlp (${result.reason})." + if (result.previousStillWorks) " The current version still works." else ""
+    }
+
+    /** For the download step: [reason] in plain words, plus the update hint when yt-dlp's [output] looks outdated. */
+    fun downloadFailed(reason: String, output: String): String =
+        "Download failed: $reason." + if (YtDlpErrors.looksOutdated(output)) " $OUTDATED_HINT" else ""
 }

@@ -26,6 +26,8 @@ import de.fgchamburg.vodhelper.core.settings.RecentProjects
 import de.fgchamburg.vodhelper.core.settings.SettingsStore
 import de.fgchamburg.vodhelper.core.settings.update
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
+import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
@@ -48,6 +50,8 @@ fun AppRoot(
     pickFolder: FolderPicker,
     saves: SaveQueue,
     openBrowser: BrowserOpener,
+    // Null where updating yt-dlp isn't possible (unsupported system); hides "Check for update".
+    updateYtDlp: (suspend () -> YtDlpUpdateResult)? = null,
 ) {
     val initialSettings = remember { settings.load() }
     var screen by remember { mutableStateOf(if (initialSettings.setupDone) Screen.HOME else Screen.SETUP) }
@@ -65,6 +69,7 @@ fun AppRoot(
     var newFolder by remember { mutableStateOf<String?>(null) }
     var newError by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var ytDlpUpdate by remember { mutableStateOf<YtDlpUpdateState>(YtDlpUpdateState.Idle) }
     val scope = rememberCoroutineScope()
 
     // If the settings file can't be written, what's on screen is still right for this run.
@@ -145,7 +150,22 @@ fun AppRoot(
                 },
                 notice = notice,
             )
-            Screen.SETTINGS -> SettingsScreen(info, statuses, tools, onAction, onBack = { screen = Screen.HOME })
+            Screen.SETTINGS -> SettingsScreen(
+                info,
+                statuses,
+                tools,
+                onAction,
+                onBack = { screen = Screen.HOME },
+                ytDlpUpdate = ytDlpUpdate,
+                onCheckForUpdate = updateYtDlp?.let { update ->
+                    {
+                        if (ytDlpUpdate != YtDlpUpdateState.Working) {
+                            ytDlpUpdate = YtDlpUpdateState.Working
+                            scope.launch { ytDlpUpdate = YtDlpUpdateState.Done(update()) }
+                        }
+                    }
+                },
+            )
             Screen.NEW_PROJECT -> NewProjectScreen(
                 name = newName,
                 folder = newFolder,
