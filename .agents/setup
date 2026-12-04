@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb (Debian) to build and test the app: JDK 21, the Gradle
+# distribution, and every dependency `make check` needs. Runs again on a stale snapshot,
+# so each step skips work that is already done.
+# On Linux the bundled video tools (ffmpeg, yt-dlp, VLC) are skipped by design
+# (see ToolPlatform.host); macOS-only steps need a Mac satellite.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() { echo "==> $1"; STEP_START=$SECONDS; }
+done_step() { echo "    done in $((SECONDS - STEP_START))s"; }
+
+step "JDK 21"
+if ! dpkg -s openjdk-21-jdk-headless >/dev/null 2>&1; then
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openjdk-21-jdk-headless
+fi
+java -version 2>&1 | head -1
+done_step
+
+step "Local .env (empty keys; the build works without them)"
+make --no-print-directory setup
+done_step
+
+# Compiles everything and resolves test dependencies so the first `make check` in a
+# thread only runs tests. --no-daemon: a daemon left running would be killed anyway.
+step "Gradle distribution and dependencies"
+./gradlew --no-daemon --quiet assemble jvmTestClasses
+./gradlew --no-daemon --quiet -p buildSrc testClasses
+done_step
