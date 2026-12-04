@@ -1,5 +1,6 @@
 package de.fgchamburg.vodhelper.core
 
+import de.fgchamburg.vodhelper.core.tools.ToolVersionParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -14,5 +15,10 @@ class BuildConfigTest {
     @Test
     fun `app info from build config uses the build version`() {
         assertEquals(BuildConfig.VERSION, AppInfo.fromBuildConfig().version)
+    }
+
+    @Test
+    fun `bundled yt-dlp version is a yt-dlp version`() {
+        assertEquals(BuildConfig.BUNDLED_YT_DLP_VERSION, ToolVersionParser.ytDlp(BuildConfig.BUNDLED_YT_DLP_VERSION))
     }
 }
