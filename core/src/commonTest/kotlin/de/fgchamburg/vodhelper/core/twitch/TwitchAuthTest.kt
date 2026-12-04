@@ -6,8 +6,13 @@ import de.fgchamburg.vodhelper.core.http.FakeHttpClient
 import de.fgchamburg.vodhelper.core.http.HttpRequest
 import de.fgchamburg.vodhelper.core.http.HttpResponse
 import de.fgchamburg.vodhelper.core.http.NetworkException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -37,6 +42,23 @@ class TwitchAuthTest {
     private fun auth(handler: (HttpRequest) -> HttpResponse): Pair<TwitchAuth, FakeHttpClient> {
         val http = FakeHttpClient(handler)
         return TwitchAuth("cid", http, clock) to http
+    }
+
+    @Test
+    fun `cancelling stops polling even with a zero interval`() = runTest {
+        // delay(0) doesn't check for cancellation; without a check of its own the loop could never be stopped.
+        val polled = CompletableDeferred<Unit>()
+        val (auth, _) = auth {
+            polled.complete(Unit)
+            error("authorization_pending")
+        }
+        val code = DeviceCode("ABCD", "https://www.twitch.tv/activate", "dev", 0, Long.MAX_VALUE)
+        withContext(Dispatchers.Default) {
+            val job = launch { auth.awaitApproval(code) }
+            polled.await()
+            job.cancel()
+            withTimeout(5_000) { job.join() }
+        }
     }
 
     /** Answers token polls from [answers] in order, users with [usersOk]. */
