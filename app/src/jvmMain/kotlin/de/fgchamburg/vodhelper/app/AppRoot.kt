@@ -25,6 +25,9 @@ import de.fgchamburg.vodhelper.core.settings.RecentProject
 import de.fgchamburg.vodhelper.core.settings.RecentProjects
 import de.fgchamburg.vodhelper.core.settings.SettingsStore
 import de.fgchamburg.vodhelper.core.settings.update
+import de.fgchamburg.vodhelper.core.startgg.EventLoad
+import de.fgchamburg.vodhelper.core.startgg.StartggAccount
+import de.fgchamburg.vodhelper.core.startgg.StartggMessages
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
@@ -70,6 +73,10 @@ fun AppRoot(
     var newError by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var ytDlpUpdate by remember { mutableStateOf<YtDlpUpdateState>(YtDlpUpdateState.Idle) }
+    var eventLink by remember { mutableStateOf("") }
+    var eventLoading by remember { mutableStateOf(false) }
+    var eventError by remember { mutableStateOf<String?>(null) }
+    val startgg = accounts.filterIsInstance<StartggAccount>().firstOrNull()
     val scope = rememberCoroutineScope()
 
     // If the settings file can't be written, what's on screen is still right for this run.
@@ -82,11 +89,23 @@ fun AppRoot(
         writeSettings { it.copy(recentProjects = list) }
     }
 
+    // What's on screen changes at once; the save is queued right now and its result shown when it lands.
+    fun saveChange(open: ProjectSession, change: (Project) -> Project) {
+        val saved = saves.submit { open.update(change) }
+        scope.launch {
+            val state = saved.await()
+            if (session === open) saveState = state
+        }
+    }
+
     fun startSession(folder: String, opened: Project) {
         session = ProjectSession(projects, folder, opened)
         project = opened
         saveState = SaveState.Saved
         nameError = null
+        eventLink = opened.startggEvent?.url ?: ""
+        eventLoading = false
+        eventError = null
         screen = Screen.PROJECT
     }
 
@@ -218,18 +237,14 @@ fun AppRoot(
                         saveState = saveState,
                         onRename = { newProjectName ->
                             // The text field follows the keys at once; the save is queued right now.
-                            project = current.copy(name = newProjectName)
+                            project = project?.copy(name = newProjectName)
                             if (newProjectName.isBlank()) {
                                 // A blank name is shown while typing but never saved.
                                 nameError = ProjectMessages.NAME_REQUIRED
                             } else {
                                 nameError = null
-                                val saved = saves.submit { open.update { it.copy(name = newProjectName) } }
+                                saveChange(open) { it.copy(name = newProjectName) }
                                 setRecent(RecentProjects.opened(recent, RecentProject(open.folder, newProjectName)))
-                                scope.launch {
-                                    val state = saved.await()
-                                    if (session === open) saveState = state
-                                }
                             }
                         },
                         onClose = {
@@ -238,6 +253,47 @@ fun AppRoot(
                             screen = Screen.HOME
                         },
                         nameError = nameError,
+                        eventSection = {
+                            StartggEventSection(
+                                event = current.startggEvent,
+                                link = eventLink,
+                                onLinkChange = {
+                                    eventLink = it
+                                    eventError = null
+                                },
+                                loading = eventLoading,
+                                error = eventError,
+                                onLoad = {
+                                    if (!eventLoading) {
+                                        eventLoading = true
+                                        eventError = null
+                                        val link = eventLink
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching { startgg?.loadEvent(link) ?: EventLoad.Failed(StartggMessages.NOT_CONNECTED) }
+                                                    .getOrElse { EventLoad.Failed(StartggMessages.loadFailed(it.message ?: "unknown error")) }
+                                            }
+                                            // Another project was opened meanwhile: this answer isn't for it.
+                                            if (session !== open) return@launch
+                                            eventLoading = false
+                                            when (result) {
+                                                is EventLoad.Loaded -> {
+                                                    // Only the event is replaced; the match marks stay as they are.
+                                                    project = project?.copy(startggEvent = result.event)
+                                                    eventLink = result.event.url
+                                                    saveChange(open) { it.copy(startggEvent = result.event) }
+                                                }
+                                                is EventLoad.Failed -> {
+                                                    eventError = result.message
+                                                    // start.gg refused the token: Home and Settings now offer Reconnect.
+                                                    if (result.message == StartggMessages.TOKEN_LOST) refreshCount++
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        },
                     )
                 }
             }

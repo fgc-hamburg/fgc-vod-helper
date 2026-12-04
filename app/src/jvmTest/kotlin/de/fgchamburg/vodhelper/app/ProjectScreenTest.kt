@@ -1,5 +1,6 @@
 package de.fgchamburg.vodhelper.app
 
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
@@ -57,6 +58,13 @@ class ProjectScreenTest {
         setContent { ProjectScreen(project, "/v/Weekly", SaveState.Saved, {}, {}) }
 
         onAllNodesWithText("Save").assertCountEquals(0)
+    }
+
+    @Test
+    fun `shows the event section`() = runComposeUiTest {
+        setContent { ProjectScreen(project, "/v/Weekly", SaveState.Saved, {}, {}, eventSection = { Text("event section") }) }
+
+        onNodeWithText("event section").assertExists()
     }
 
     @Test

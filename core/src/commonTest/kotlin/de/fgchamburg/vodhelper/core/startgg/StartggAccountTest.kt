@@ -10,6 +10,9 @@ import de.fgchamburg.vodhelper.core.http.FakeHttpClient
 import de.fgchamburg.vodhelper.core.http.HttpRequest
 import de.fgchamburg.vodhelper.core.http.HttpResponse
 import de.fgchamburg.vodhelper.core.http.NetworkException
+import de.fgchamburg.vodhelper.core.project.MatchDetails
+import de.fgchamburg.vodhelper.core.project.StartggEvent
+import de.fgchamburg.vodhelper.core.project.StartggSet
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -133,5 +136,94 @@ class StartggAccountTest {
 
         assertEquals(AccountStatus.Connected("Renato"), account.checkStatus())
         assertEquals(AccountCredential("Renato", "new", accountId = "42"), stored.credential())
+    }
+
+    private val eventLink = "https://www.start.gg/tournament/t/event/e/overview"
+    private val event = HttpResponse(
+        200,
+        """{"data":{"event":{"id":7,"name":"SF6","tournament":{"name":"Weekly"},"videogame":{"name":"SF6"}}}}""",
+    )
+    private val sets = HttpResponse(
+        200,
+        """{"data":{"event":{"sets":{"pageInfo":{"totalPages":1},"nodes":[{"id":101,"fullRoundText":"Winners Final",""" +
+            """"slots":[{"entrant":{"id":11,"name":"Alice"}},{"entrant":{"id":12,"name":"Bob"}}]}]}}}}""",
+    )
+
+    private fun startgg(request: HttpRequest) = if ("query EventSets" in request.body!!) sets else event
+
+    @Test
+    fun `load event uses the stored token`() = runTest {
+        stored.save(AccountCredential("Renato", "tok", accountId = "42"))
+        val (account, http) = account(::startgg)
+
+        val loaded = account.loadEvent(eventLink)
+
+        assertEquals(
+            EventLoad.Loaded(
+                StartggEvent(
+                    "https://www.start.gg/tournament/t/event/e",
+                    "Weekly – SF6",
+                    listOf(StartggSet("101", MatchDetails("SF6", "Winners Final", "Alice", "Bob"))),
+                ),
+            ),
+            loaded,
+        )
+        assertEquals(listOf("Bearer tok", "Bearer tok"), http.requests.map { it.headers.toMap()["Authorization"] })
+    }
+
+    @Test
+    fun `load event refuses a link that isn't an event`() = runTest {
+        stored.save(AccountCredential("Renato", "tok", accountId = "42"))
+        val (account, http) = account(::startgg)
+        assertEquals(EventLoad.Failed(StartggMessages.NOT_AN_EVENT_LINK), account.loadEvent("https://www.start.gg/tournament/t"))
+        assertEquals(0, http.requests.size)
+    }
+
+    @Test
+    fun `load event without a token asks to connect`() = runTest {
+        val (account, http) = account(::startgg)
+        assertEquals(EventLoad.Failed(StartggMessages.NOT_CONNECTED), account.loadEvent(eventLink))
+        assertEquals(0, http.requests.size)
+    }
+
+    @Test
+    fun `a token already flagged as lost asks to reconnect without asking start gg`() = runTest {
+        stored.save(AccountCredential("Renato", "tok", accountId = "42", needsReconnect = true))
+        val (account, http) = account(::startgg)
+        assertEquals(EventLoad.Failed(StartggMessages.TOKEN_LOST), account.loadEvent(eventLink))
+        assertEquals(0, http.requests.size)
+    }
+
+    @Test
+    fun `a refused token while loading asks to reconnect`() = runTest {
+        stored.save(AccountCredential("Renato", "tok", accountId = "42"))
+        val (account, _) = account { rejected }
+
+        assertEquals(EventLoad.Failed(StartggMessages.TOKEN_LOST), account.loadEvent(eventLink))
+        assertEquals(AccountStatus.NeedsReconnect("Renato"), account.status())
+        assertEquals("tok", stored.credential()!!.secret)
+    }
+
+    @Test
+    fun `offline while loading keeps the account connected`() = runTest {
+        stored.save(AccountCredential("Renato", "tok", accountId = "42"))
+        val (account, _) = account { throw NetworkException("down") }
+
+        assertEquals(EventLoad.Failed(StartggMessages.LOAD_OFFLINE), account.loadEvent(eventLink))
+        assertEquals(AccountStatus.Connected("Renato"), account.status())
+    }
+
+    @Test
+    fun `an event start gg doesn't know is not found`() = runTest {
+        stored.save(AccountCredential("Renato", "tok", accountId = "42"))
+        val (account, _) = account { HttpResponse(200, """{"data":{"event":null}}""") }
+        assertEquals(EventLoad.Failed(StartggMessages.EVENT_NOT_FOUND), account.loadEvent(eventLink))
+    }
+
+    @Test
+    fun `other load failures show the reason`() = runTest {
+        stored.save(AccountCredential("Renato", "tok", accountId = "42"))
+        val (account, _) = account { HttpResponse(503, "") }
+        assertEquals(EventLoad.Failed("Couldn't load the matches from start.gg: HTTP 503"), account.loadEvent(eventLink))
     }
 }

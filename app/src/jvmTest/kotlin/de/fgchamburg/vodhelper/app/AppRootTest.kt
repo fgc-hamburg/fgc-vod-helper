@@ -28,8 +28,14 @@ import de.fgchamburg.vodhelper.core.accounts.InMemorySecretStore
 import de.fgchamburg.vodhelper.core.accounts.SecretStore
 import de.fgchamburg.vodhelper.core.http.FakeHttpClient
 import de.fgchamburg.vodhelper.core.http.HttpResponse
+import de.fgchamburg.vodhelper.core.http.NetworkException
 import de.fgchamburg.vodhelper.core.project.InMemoryProjectStore
+import de.fgchamburg.vodhelper.core.project.Match
+import de.fgchamburg.vodhelper.core.project.MatchDetails
 import de.fgchamburg.vodhelper.core.project.Project
+import de.fgchamburg.vodhelper.core.project.StartggEvent
+import de.fgchamburg.vodhelper.core.project.StartggSet
+import de.fgchamburg.vodhelper.core.project.VodPosition
 import de.fgchamburg.vodhelper.core.settings.AppSettings
 import de.fgchamburg.vodhelper.core.settings.InMemorySettingsStore
 import de.fgchamburg.vodhelper.core.settings.RecentProject
@@ -55,6 +61,10 @@ class AppRootTest {
     private val uri = "https://www.twitch.tv/activate?device-code=ABCDEFGH"
     private var refreshAnswer = HttpResponse(200, """{"access_token":"acc2","expires_in":14000,"refresh_token":"ref2"}""")
     private var approve = true
+
+    // start.gg's event: the organizers can fix results, or start.gg can be unreachable.
+    private var resultsFixed = false
+    private var startggDown = false
     private val fakeHttp = FakeHttpClient { req ->
         when (req.url) {
             TwitchAuth.DEVICE_URL -> HttpResponse(
@@ -72,12 +82,19 @@ class AppRootTest {
             TwitchAuth.USERS_URL -> HttpResponse(200, """{"data":[{"id":"1","login":"fgchamburg","display_name":"FGCHamburg"}]}""")
             TwitchAuth.VALIDATE_URL -> HttpResponse(200, "{}")
             // start.gg accepts every token except "wrong" (pasted badly) and "expired" (stopped working).
-            StartggApi.API_URL ->
-                if (req.headers.toMap()["Authorization"] in listOf("Bearer wrong", "Bearer expired")) {
-                    HttpResponse(400, """{"success":false,"message":"Invalid authentication token"}""")
-                } else {
-                    HttpResponse(200, """{"data":{"currentUser":{"id":7,"slug":"user/abc","player":{"gamerTag":"Renato"}}}}""")
+            StartggApi.API_URL -> {
+                val body = req.body ?: ""
+                when {
+                    req.headers.toMap()["Authorization"] in listOf("Bearer wrong", "Bearer expired") ->
+                        HttpResponse(400, """{"success":false,"message":"Invalid authentication token"}""")
+                    "currentUser" in body ->
+                        HttpResponse(200, """{"data":{"currentUser":{"id":7,"slug":"user/abc","player":{"gamerTag":"Renato"}}}}""")
+                    startggDown -> throw NetworkException("Couldn't reach api.start.gg")
+                    "query Event(" in body -> HttpResponse(200, EVENT_ANSWER)
+                    "query EventSets" in body -> HttpResponse(200, if (resultsFixed) FIXED_SETS_ANSWER else SETS_ANSWER)
+                    else -> HttpResponse(400, """{"errors":[{"message":"unknown query"}]}""")
                 }
+            }
             else -> HttpResponse(404, "{}")
         }
     }
@@ -449,5 +466,104 @@ class AppRootTest {
 
         onNodeWithText("New project").assertExists()
         onNodeWithText("Recent projects").assertExists()
+    }
+
+    private val eventUrl = "https://www.start.gg/tournament/weekly-13/event/street-fighter-6"
+    private val sf6 = MatchDetails(game = "Street Fighter 6")
+    private val loadedEvent = StartggEvent(
+        url = eventUrl,
+        name = "Weekly #13 – Street Fighter 6",
+        sets = listOf(
+            StartggSet("101", sf6.copy(round = "Winners Final", player1 = "Alice", player2 = "Bob", characters1 = "Ryu", characters2 = "Ken")),
+            StartggSet("102", sf6.copy(round = "Losers Final", player1 = "Carol", player2 = "Dave")),
+        ),
+    )
+
+    private fun ComposeUiTest.openStoredProject(project: Project) {
+        readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
+        projects.projects["/p/Weekly"] = project
+        start()
+        onNodeWithText("Weekly").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("All changes saved").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun `pasting an event link loads and saves its matches`() = runComposeUiTest {
+        readyForProjects()
+        start()
+        createProject("Weekly")
+
+        onNodeWithTag("startgg-event-link").performTextInput("$eventUrl/overview")
+        onNodeWithText(StartggMessages.LOAD_MATCHES).performClick()
+
+        waitUntil(timeoutMillis = 5_000) { projects.projects["/projects/Weekly"]?.startggEvent != null }
+        assertEquals(loadedEvent, projects.projects["/projects/Weekly"]?.startggEvent)
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("startgg-set-102").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Winners Final – Alice (Ryu) vs Bob (Ken)").assertExists()
+        onNodeWithTag("missing-characters-102").assertTextEquals("No characters reported")
+        onNodeWithTag("startgg-event-link").assertTextContains(eventUrl)
+        onNodeWithText(StartggMessages.REFRESH).assertExists()
+        onAllNodesWithText(StartggMessages.LOAD_MATCHES).assertCountEquals(0)
+    }
+
+    @Test
+    fun `refresh reloads the matches and keeps match marks`() = runComposeUiTest {
+        val marks = listOf(
+            Match(VodPosition("v1", 10_000), VodPosition("v1", 600_000), loadedEvent.sets[0].details, startggSetId = "101"),
+            Match(VodPosition("v1", 700_000), VodPosition("v2", 50_000), MatchDetails(round = "Losers Final"), startggSetId = "102"),
+        )
+        openStoredProject(Project(name = "Weekly", startggEvent = loadedEvent, matches = marks))
+        onNodeWithTag("missing-characters-102").assertExists()
+        resultsFixed = true
+
+        onNodeWithText(StartggMessages.REFRESH).performClick()
+
+        val fixed = loadedEvent.sets[1].copy(details = loadedEvent.sets[1].details.copy(player2 = "Dan", characters1 = "Ken", characters2 = "Ryu"))
+        waitUntil(timeoutMillis = 5_000) { projects.projects["/p/Weekly"]?.startggEvent?.sets?.getOrNull(1) == fixed }
+        assertEquals(marks, projects.projects["/p/Weekly"]?.matches)
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("missing-characters-102").fetchSemanticsNodes().isEmpty() }
+        onNodeWithText("Losers Final – Carol (Ken) vs Dan (Ryu)").assertExists()
+    }
+
+    @Test
+    fun `a failed refresh keeps the loaded matches`() = runComposeUiTest {
+        openStoredProject(Project(name = "Weekly", startggEvent = loadedEvent))
+        startggDown = true
+
+        onNodeWithText(StartggMessages.REFRESH).performClick()
+
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(StartggMessages.LOAD_OFFLINE).fetchSemanticsNodes().isNotEmpty() }
+        saves.awaitIdle()
+        assertEquals(loadedEvent, projects.projects["/p/Weekly"]?.startggEvent)
+        onNodeWithTag("startgg-set-101").assertExists()
+        onNodeWithTag("startgg-set-102").assertExists()
+    }
+
+    private companion object {
+        const val EVENT_ANSWER = """{"data":{"event":{"id":7,"name":"Street Fighter 6","tournament":{"name":"Weekly #13"},""" +
+            """"videogame":{"name":"Street Fighter 6","displayName":"Street Fighter 6",""" +
+            """"characters":[{"id":1,"name":"Ryu"},{"id":2,"name":"Ken"}]}}}}"""
+
+        private fun sets(vararg sets: String) =
+            """{"data":{"event":{"sets":{"pageInfo":{"totalPages":1},"nodes":[${sets.joinToString(",")}]}}}}"""
+
+        private fun set(id: Int, round: String, p1: String, p2: String, games: String) =
+            """{"id":$id,"fullRoundText":"$round","slots":[{"entrant":{"id":${id}1,"name":"$p1"}},""" +
+                """{"entrant":{"id":${id}2,"name":"$p2"}}],"games":$games}"""
+
+        private fun picks(id: Int, character1: Int, character2: Int) =
+            """[{"orderNum":1,"selections":[{"entrant":{"id":${id}1},"selectionValue":$character1},""" +
+                """{"entrant":{"id":${id}2},"selectionValue":$character2}]}]"""
+
+        val SETS_ANSWER = sets(
+            set(101, "Winners Final", "Alice", "Bob", picks(101, 1, 2)),
+            set(102, "Losers Final", "Carol", "Dave", "null"),
+        )
+
+        // The organizers fixed set 102: the right opponent, and the characters reported.
+        val FIXED_SETS_ANSWER = sets(
+            set(101, "Winners Final", "Alice", "Bob", picks(101, 1, 2)),
+            set(102, "Losers Final", "Carol", "Dan", picks(102, 2, 1)),
+        )
     }
 }

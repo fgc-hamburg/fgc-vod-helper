@@ -30,6 +30,7 @@ fun ProjectScreen(
     onRename: (String) -> Unit,
     onClose: () -> Unit,
     nameError: String? = null,
+    eventSection: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -52,6 +53,7 @@ fun ProjectScreen(
             Text(folder, style = MaterialTheme.typography.bodyMedium)
             Text(ProjectMessages.saveStatus(saveState), style = MaterialTheme.typography.bodyMedium)
             Text(ProjectMessages.NEXT_STEP_PLACEHOLDER, style = MaterialTheme.typography.bodyLarge)
+            eventSection()
         }
     }
 }
