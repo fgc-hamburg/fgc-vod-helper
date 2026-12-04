@@ -57,15 +57,28 @@ class TwitchAccount(private val stored: StoredAccount, val auth: TwitchAuth) : A
         return expiresAt <= auth.clock.nowEpochSeconds() + REFRESH_MARGIN_SECONDS
     }
 
-    private suspend fun statusAfterRefresh(credential: AccountCredential): AccountStatus =
-        when (refreshToken(credential)) {
-            TokenResult.AccessLost -> AccountStatus.NeedsReconnect(credential.accountName)
-            else -> AccountStatus.Connected(credential.accountName)
-        }
+    // Read again after the renewal, which may have been overtaken by a sign-out or a new sign-in.
+    private suspend fun statusAfterRefresh(credential: AccountCredential): AccountStatus {
+        refreshToken(credential)
+        return stored.status()
+    }
 
-    /** Must be called with [lock] held. Saves a rotated credential, or flags lost access. */
-    private suspend fun refreshToken(credential: AccountCredential): TokenResult =
-        when (val result = auth.refresh(credential)) {
+    /**
+     * Must be called with [lock] held. Saves a rotated credential, or flags lost access.
+     * A sign-out or new sign-in can happen while Twitch answers (they don't take [lock]); then the
+     * answer belongs to a sign-in that is gone, so it is dropped and the current one is used.
+     */
+    private suspend fun refreshToken(credential: AccountCredential): TokenResult {
+        val result = auth.refresh(credential)
+        val current = stored.credential()
+        if (current != credential) {
+            return when {
+                current == null -> TokenResult.NotConnected
+                current.needsReconnect -> TokenResult.AccessLost
+                else -> TokenResult.Token(current.secret)
+            }
+        }
+        return when (result) {
             is RefreshResult.Refreshed -> {
                 stored.save(result.credential)
                 TokenResult.Token(result.credential.secret)
@@ -76,4 +89,5 @@ class TwitchAccount(private val stored: StoredAccount, val auth: TwitchAuth) : A
             }
             RefreshResult.Offline -> TokenResult.Offline
         }
+    }
 }

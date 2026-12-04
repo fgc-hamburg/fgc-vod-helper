@@ -169,6 +169,13 @@ class TwitchAuthTest {
     }
 
     @Test
+    fun `short twitch server errors keep polling`() = runTest {
+        val (auth, http) = polling(HttpResponse(503, ""), error("Too Many Requests", status = 429), tokenOk)
+        assertIs<ApprovalResult.Approved>(auth.awaitApproval(code))
+        assertEquals(3, http.requests.count { it.url == TwitchAuth.TOKEN_URL })
+    }
+
+    @Test
     fun `unknown error fails with its message`() = runTest {
         val (auth, _) = polling(error("something odd"))
         assertEquals(ApprovalResult.Failed("something odd"), auth.awaitApproval(code))
@@ -209,6 +216,13 @@ class TwitchAuthTest {
         val (auth, http) = auth { tokenOk }
         assertEquals(RefreshResult.AccessLost, auth.refresh(credential.copy(refreshSecret = null)))
         assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `unreadable refresh reply is access lost`() = runTest {
+        // Twitch may already have used up the old refresh token, so it can't be tried again.
+        val (auth, _) = auth { HttpResponse(200, "<html>oops</html>") }
+        assertEquals(RefreshResult.AccessLost, auth.refresh(credential))
     }
 
     @Test

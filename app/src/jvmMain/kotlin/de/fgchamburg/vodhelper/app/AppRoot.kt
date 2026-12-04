@@ -12,6 +12,7 @@ import de.fgchamburg.vodhelper.core.accounts.Account
 import de.fgchamburg.vodhelper.core.accounts.AccountAction
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
+import de.fgchamburg.vodhelper.core.accounts.Accounts
 import de.fgchamburg.vodhelper.core.project.CreateResult
 import de.fgchamburg.vodhelper.core.project.LoadResult
 import de.fgchamburg.vodhelper.core.project.Project
@@ -84,12 +85,11 @@ fun AppRoot(
         screen = Screen.PROJECT
     }
 
-    // Keychain reads can block, so they stay off the UI thread. A password store that can't be
-    // read (locked, access refused) shows the account as not connected instead of crashing.
+    // Keychain reads can block, so they stay off the UI thread. The stored status shows first;
+    // the services' answers (which can take long on a slow network) replace it when they arrive.
     LaunchedEffect(refreshCount) {
-        statuses = withContext(Dispatchers.IO) {
-            accounts.associate { it.kind to (runCatching { it.checkStatus() }.getOrNull() ?: AccountStatus.NotConnected) }
-        }
+        statuses = withContext(Dispatchers.IO) { Accounts.localStatuses(accounts) }
+        statuses = withContext(Dispatchers.IO) { Accounts.checkedStatuses(accounts) }
     }
 
     val onAction: (AccountKind, AccountAction) -> Unit = { kind, action ->

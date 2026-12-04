@@ -153,4 +153,47 @@ class TwitchAccountTest {
         assertEquals(listOf(TokenResult.Token("a2"), TokenResult.Token("a2")), results)
         assertEquals(1, tokenRequests(http))
     }
+
+    private val newSignIn = AccountCredential("NewChannel", "b1", refreshSecret = "s1", expiresAtEpochSeconds = 1_000_000)
+
+    @Test
+    fun `renewal does not undo a sign-out made while it ran`() = runTest {
+        signedIn(60)
+        val (account, _) = account {
+            stored.signOut()
+            tokenOk
+        }
+        assertEquals(AccountStatus.NotConnected, account.checkStatus())
+        assertNull(stored.credential())
+    }
+
+    @Test
+    fun `renewal does not overwrite a new sign-in made while it ran`() = runTest {
+        signedIn(60)
+        val (account, _) = account {
+            stored.save(newSignIn)
+            tokenOk
+        }
+        assertEquals(TokenResult.Token("b1"), account.accessToken())
+        assertEquals(newSignIn, stored.credential())
+    }
+
+    @Test
+    fun `lost access from an old renewal does not flag a new sign-in`() = runTest {
+        signedIn(60)
+        val (account, _) = account {
+            stored.save(newSignIn)
+            HttpResponse(400, """{"status":400,"message":"Invalid refresh token"}""")
+        }
+        assertEquals(AccountStatus.Connected("NewChannel"), account.checkStatus())
+        assertEquals(newSignIn, stored.credential())
+    }
+
+    @Test
+    fun `unreadable renewal reply asks to reconnect`() = runTest {
+        signedIn(60)
+        val (account, _) = account { HttpResponse(200, "<html>oops</html>") }
+        assertEquals(AccountStatus.NeedsReconnect("FGCHamburg"), account.checkStatus())
+        assertEquals(true, stored.credential()?.needsReconnect)
+    }
 }

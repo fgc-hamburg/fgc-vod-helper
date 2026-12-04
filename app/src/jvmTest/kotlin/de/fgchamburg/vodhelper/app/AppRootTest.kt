@@ -18,6 +18,7 @@ import de.fgchamburg.vodhelper.core.Clock
 import de.fgchamburg.vodhelper.core.accounts.Account
 import de.fgchamburg.vodhelper.core.accounts.AccountCredential
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
+import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.accounts.Accounts
 import de.fgchamburg.vodhelper.core.accounts.InMemorySecretStore
 import de.fgchamburg.vodhelper.core.accounts.SecretStore
@@ -29,6 +30,7 @@ import de.fgchamburg.vodhelper.core.settings.AppSettings
 import de.fgchamburg.vodhelper.core.settings.InMemorySettingsStore
 import de.fgchamburg.vodhelper.core.settings.RecentProject
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
+import kotlinx.coroutines.awaitCancellation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -91,6 +93,21 @@ class AppRootTest {
         waitForStatuses()
 
         onAllNodesWithText("Not connected").assertCountEquals(3)
+    }
+
+    @Test
+    fun `stored sign-ins show while twitch is slow to answer`() = runComposeUiTest {
+        connect(AccountKind.TWITCH, "FGCHamburg")
+        val twitch = accounts.first()
+        val slowTwitch = object : Account by twitch {
+            override suspend fun checkStatus(): AccountStatus = awaitCancellation()
+        }
+        val slowAccounts = listOf(slowTwitch) + accounts.drop(1)
+        setContent { AppRoot(info, tools = null, accounts = slowAccounts, settings = settings, projects = projects, pickFolder = picker, saves = saves, openBrowser = browser) }
+        waitForStatuses()
+
+        onNodeWithText("Connected as FGCHamburg").assertExists()
+        onAllNodesWithText("Not connected").assertCountEquals(2)
     }
 
     @Test

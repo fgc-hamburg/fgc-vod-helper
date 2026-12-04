@@ -7,9 +7,15 @@ import de.fgchamburg.vodhelper.core.http.FakeHttpClient
 import de.fgchamburg.vodhelper.core.http.HttpResponse
 import de.fgchamburg.vodhelper.core.twitch.TwitchAccount
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AccountsTest {
     private fun statuses(info: AppInfo) = Accounts.create(info, InMemorySecretStore()).associate { it.kind to it.status() }
 
@@ -50,5 +56,53 @@ class AccountsTest {
     fun `without sign-in twitch stays a stored account`() {
         val accounts = Accounts.create(AppInfo.from("1.0.0", twitchClientId = "id"), InMemorySecretStore())
         assertIs<StoredAccount>(accounts.first())
+    }
+
+    private val broken = object : SecretStore {
+        override fun get(key: String): String = error("password store locked")
+        override fun put(key: String, value: String) = error("password store locked")
+        override fun delete(key: String) = error("password store locked")
+    }
+
+    @Test
+    fun `local statuses read the stored sign-ins`() {
+        val store = InMemorySecretStore()
+        val accounts = Accounts.create(AppInfo.from("1.0.0"), store)
+        accounts[1].save(AccountCredential("FGC", "secret"))
+        assertEquals(
+            mapOf(
+                AccountKind.TWITCH to AccountStatus.NotConfigured,
+                AccountKind.STARTGG to AccountStatus.Connected("FGC"),
+                AccountKind.YOUTUBE to AccountStatus.NotConfigured,
+            ),
+            Accounts.localStatuses(accounts),
+        )
+    }
+
+    @Test
+    fun `an unreadable password store shows accounts as not connected`() = runTest {
+        val accounts = Accounts.create(AppInfo.from("1.0.0", twitchClientId = "id"), broken)
+        assertEquals(AccountStatus.NotConnected, Accounts.localStatuses(accounts)[AccountKind.TWITCH])
+        assertEquals(AccountStatus.NotConnected, Accounts.checkedStatuses(accounts)[AccountKind.TWITCH])
+    }
+
+    @Test
+    fun `cancelling the status check stops it`() = runTest {
+        val (first, second) = Accounts.create(AppInfo.from("1.0.0"), InMemorySecretStore())
+        var laterChecks = 0
+        val hanging = object : Account by first {
+            override suspend fun checkStatus(): AccountStatus = awaitCancellation()
+        }
+        val later = object : Account by second {
+            override suspend fun checkStatus(): AccountStatus {
+                laterChecks++
+                return status()
+            }
+        }
+        val job = launch { Accounts.checkedStatuses(listOf(hanging, later)) }
+        runCurrent()
+        job.cancel()
+        job.join()
+        assertEquals(0, laterChecks)
     }
 }

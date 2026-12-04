@@ -93,6 +93,8 @@ class TwitchAuth(private val clientId: String, private val http: HttpClient, val
                     ?: return ApprovalResult.Failed("Unexpected answer from Twitch")
                 return readChannel(token)
             }
+            // A short outage or rate limit on Twitch's side; keep polling until the code expires.
+            if (response.status >= 500 || response.status == 429) continue
             val message = errorMessage(response)
             when (message.lowercase()) {
                 "authorization_pending" -> Unit
@@ -122,7 +124,8 @@ class TwitchAuth(private val clientId: String, private val http: HttpClient, val
         }
         return when {
             response.isSuccess -> {
-                val token = parse<TokenResponse>(response.body) ?: return RefreshResult.Offline
+                // Twitch has already used up the old refresh token, so trying again can't work.
+                val token = parse<TokenResponse>(response.body) ?: return RefreshResult.AccessLost
                 RefreshResult.Refreshed(
                     credential.copy(
                         secret = token.accessToken,
