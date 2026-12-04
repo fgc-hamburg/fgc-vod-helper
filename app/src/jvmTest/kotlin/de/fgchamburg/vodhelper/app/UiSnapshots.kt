@@ -16,9 +16,12 @@ import de.fgchamburg.vodhelper.core.accounts.AccountAction
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.project.LoadResult
+import de.fgchamburg.vodhelper.core.project.MatchDetails
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.ProjectMessages
 import de.fgchamburg.vodhelper.core.project.SaveState
+import de.fgchamburg.vodhelper.core.project.StartggEvent
+import de.fgchamburg.vodhelper.core.project.StartggSet
 import de.fgchamburg.vodhelper.core.settings.RecentProject
 import de.fgchamburg.vodhelper.core.startgg.StartggConnectState
 import de.fgchamburg.vodhelper.core.startgg.StartggMessages
@@ -169,5 +172,33 @@ class UiSnapshots {
             val failed = YtDlpUpdateResult.Failed("couldn't reach GitHub: connection timed out")
             SettingsScreen(info, all, VideoToolsReport(pinned), noAction, {}, YtDlpUpdateState.Done(failed), none2)
         }
+
+        val eventUrl = "https://www.start.gg/tournament/hamburg-weekly-13/event/street-fighter-6"
+        val sf6 = MatchDetails(game = "Street Fighter 6")
+        val event = StartggEvent(
+            url = eventUrl,
+            name = "Hamburg Weekly #13 – Street Fighter 6",
+            sets = listOf(
+                StartggSet("1", sf6.copy(round = "Winners Semi-Final", player1 = "Kestrel", player2 = "Mochi", characters1 = "Ryu", characters2 = "JP, Juri")),
+                StartggSet("2", sf6.copy(round = "Winners Semi-Final", player1 = "Brasa", player2 = "Nordwind")),
+                StartggSet("3", sf6.copy(round = "Losers Semi-Final", player1 = "Mochi", player2 = "Lotte", characters1 = "Juri", characters2 = "Cammy")),
+                StartggSet("4", sf6.copy(round = "Winners Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu", characters2 = "")),
+                StartggSet("5", sf6.copy(round = "Losers Final", player1 = "Brasa", player2 = "Mochi", characters1 = "Marisa", characters2 = "Juri")),
+                StartggSet("6", sf6.copy(round = "Grand Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu, Ken", characters2 = "Marisa")),
+            ),
+        )
+        fun eventProject(event: StartggEvent?, link: String, error: String?) =
+            @Composable {
+                ProjectScreen(project.copy(startggEvent = event), projectFolder, SaveState.Saved, {}, none2) {
+                    StartggEventSection(event, link, {}, loading = false, error = error, onLoad = {})
+                }
+            }
+        snapshot(outDir, "30-project-link-event.png", eventProject(null, "$eventUrl/overview", null))
+        snapshot(outDir, "31-project-event-loaded.png", eventProject(event, eventUrl, null))
+        snapshot(
+            outDir,
+            "32-project-event-not-a-link.png",
+            eventProject(null, "https://www.start.gg/tournament/hamburg-weekly-13/details", StartggMessages.NOT_AN_EVENT_LINK),
+        )
     }
 }
