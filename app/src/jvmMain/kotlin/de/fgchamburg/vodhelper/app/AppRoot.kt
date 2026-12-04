@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import de.fgchamburg.vodhelper.core.AppInfo
+import de.fgchamburg.vodhelper.core.Clock
+import de.fgchamburg.vodhelper.core.SystemClock
 import de.fgchamburg.vodhelper.core.accounts.Account
 import de.fgchamburg.vodhelper.core.accounts.AccountAction
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
@@ -31,12 +33,16 @@ import de.fgchamburg.vodhelper.core.startgg.StartggMessages
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
+import de.fgchamburg.vodhelper.core.twitch.ChannelVideos
+import de.fgchamburg.vodhelper.core.vods.VodLabels
+import de.fgchamburg.vodhelper.core.vods.VodSelection
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { SETUP, HOME, SETTINGS, NEW_PROJECT, PROJECT }
+enum class Screen { SETUP, HOME, SETTINGS, NEW_PROJECT, PROJECT, PICK_VODS }
 
 /**
  * Holds navigation, account and project state; the screens themselves are stateless.
@@ -55,6 +61,10 @@ fun AppRoot(
     openBrowser: BrowserOpener,
     // Null where updating yt-dlp isn't possible (unsupported system); hides "Check for update".
     updateYtDlp: (suspend () -> YtDlpUpdateResult)? = null,
+    channelVideos: ChannelVideos? = null,
+    thumbnails: ThumbnailLoader = ThumbnailLoader.None,
+    clock: Clock = SystemClock,
+    zone: ZoneId = ZoneId.systemDefault(),
     bringToFront: () -> Unit = {},
 ) {
     val initialSettings = remember { settings.load() }
@@ -65,6 +75,8 @@ fun AppRoot(
     var notice by remember { mutableStateOf<String?>(null) }
     var recent by remember { mutableStateOf(initialSettings.recentProjects) }
     var lastFolder by remember { mutableStateOf(initialSettings.lastProjectsFolder) }
+    var retentionDays by remember { mutableStateOf(initialSettings.twitchRetentionDays) }
+    val labels = remember(zone) { VodLabels(zone) }
     var session by remember { mutableStateOf<ProjectSession?>(null) }
     var project by remember { mutableStateOf<Project?>(null) }
     var saveState by remember { mutableStateOf<SaveState>(SaveState.Saved) }
@@ -185,6 +197,11 @@ fun AppRoot(
                         }
                     }
                 },
+                retentionDays = retentionDays,
+                onRetentionChange = { days ->
+                    retentionDays = days
+                    writeSettings { it.copy(twitchRetentionDays = days) }
+                },
             )
             Screen.NEW_PROJECT -> NewProjectScreen(
                 name = newName,
@@ -295,6 +312,27 @@ fun AppRoot(
                                 },
                             )
                         },
+                        vods = current.vods.map { labels.row(it, retentionDays, clock.nowEpochSeconds()) },
+                        thumbnails = thumbnails,
+                        onPickVods = { screen = Screen.PICK_VODS },
+                    )
+                }
+            }
+            Screen.PICK_VODS -> {
+                val open = session
+                val current = project
+                if (open != null && current != null) {
+                    VodPicker(
+                        project = current,
+                        channel = channelVideos,
+                        rowOf = { vod, onTwitch -> labels.row(vod, retentionDays, clock.nowEpochSeconds(), onTwitch) },
+                        thumbnails = thumbnails,
+                        onSave = { chosen ->
+                            project = VodSelection.save(current, chosen)
+                            saveChange(open) { VodSelection.save(it, chosen) }
+                            screen = Screen.PROJECT
+                        },
+                        onCancel = { screen = Screen.PROJECT },
                     )
                 }
             }

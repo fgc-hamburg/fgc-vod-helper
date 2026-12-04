@@ -2,14 +2,17 @@ package de.fgchamburg.vodhelper.app
 
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -36,12 +39,14 @@ import de.fgchamburg.vodhelper.core.project.MatchDetails
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.StartggEvent
 import de.fgchamburg.vodhelper.core.project.StartggSet
+import de.fgchamburg.vodhelper.core.project.Vod
 import de.fgchamburg.vodhelper.core.project.VodPosition
 import de.fgchamburg.vodhelper.core.settings.AppSettings
 import de.fgchamburg.vodhelper.core.settings.InMemorySettingsStore
 import de.fgchamburg.vodhelper.core.settings.RecentProject
 import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.startgg.StartggMessages
+import de.fgchamburg.vodhelper.core.twitch.ChannelVideos
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
 import de.fgchamburg.vodhelper.core.youtube.YoutubeAuth
 import de.fgchamburg.vodhelper.core.youtube.YoutubeMessages
@@ -51,6 +56,8 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse.BodyHandlers
 import kotlin.concurrent.thread
+import de.fgchamburg.vodhelper.core.twitch.VideoListResult
+import java.time.ZoneId
 import kotlinx.coroutines.awaitCancellation
 import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
@@ -137,12 +144,24 @@ class AppRootTest {
     private val projects = InMemoryProjectStore()
     private val picker = FolderPicker { _, _ -> "/projects" }
     private val saves = SaveQueue()
+    private val v1 = Vod("1", "Weekly pt 1", "2026-11-14T09:00:00Z", 3_600_000, "https://t/1.jpg")
+    private val v2 = Vod("2", "Last week", "2026-11-07T18:00:00Z", 2_710_000, "")
+    private val v3 = Vod("3", "Weekly pt 3", "2026-11-14T13:00:05Z", 7_503_000, "https://t/3.jpg")
+    private val channel = ChannelVideos { VideoListResult.Listed(listOf(v3, v1, v2)) }
+
+    // One day and a second after v1 started.
+    private val now = 1_794_646_800L + 86_400 + 1
 
     private fun connect(kind: AccountKind, name: String) =
         accounts.first { it.kind == kind }.save(AccountCredential(name, "secret", null, expiresAtEpochSeconds = 1_000_000))
 
     private fun ComposeUiTest.start() {
-        setContent { AppRoot(info, tools = null, accounts = accounts, settings = settings, projects = projects, pickFolder = picker, saves = saves, openBrowser = browser) }
+        setContent {
+            AppRoot(
+                info, tools = null, accounts = accounts, settings = settings, projects = projects, pickFolder = picker,
+                saves = saves, openBrowser = browser, channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
+            )
+        }
         waitForStatuses()
     }
 
@@ -626,5 +645,87 @@ class AppRootTest {
             set(101, "Winners Final", "Alice", "Bob", picks(101, 1, 2)),
             set(102, "Losers Final", "Carol", "Dan", picks(102, 2, 1)),
         )
+    }
+
+    private fun ComposeUiTest.openRecent(name: String) {
+        onNodeWithText(name).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("All changes saved").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun ComposeUiTest.waitForText(text: String) =
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test
+    fun `pick vods from the channel and save them in broadcast order`() = runComposeUiTest {
+        readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
+        projects.projects["/p/Weekly"] = Project(name = "Weekly")
+        start()
+        openRecent("Weekly")
+
+        onNodeWithText("Pick VODs").performClick()
+        waitForText("Weekly pt 3")
+        onNodeWithTag("vod-3").performClick() // newest first in the list, ticked first
+        onNodeWithTag("vod-1").performClick()
+        onNodeWithText("Save selection (2 VODs)").performClick()
+
+        waitUntil(timeoutMillis = 5_000) { projects.projects["/p/Weekly"]?.vods?.size == 2 }
+        assertEquals(listOf(v1, v3), projects.projects["/p/Weekly"]?.vods)
+        onNodeWithTag("picked-1").assert(hasAnyDescendant(hasText("1."))).assert(hasAnyDescendant(hasText("About 5 days left on Twitch")))
+        onNodeWithTag("picked-3").assert(hasAnyDescendant(hasText("2.")))
+        onNodeWithText("All changes saved").assertExists()
+    }
+
+    @Test
+    fun `changing the selection asks before removing a vod with marks`() = runComposeUiTest {
+        val mark = Match(VodPosition("3", 0), VodPosition("3", 60_000))
+        readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
+        projects.projects["/p/Weekly"] = Project(name = "Weekly", vods = listOf(v1, v3), matches = listOf(mark))
+        start()
+        openRecent("Weekly")
+
+        onNodeWithText("Change VODs").performClick()
+        waitForText("Weekly pt 3")
+        onNodeWithTag("vod-3").assertIsOn()
+        onNodeWithTag("vod-3").performClick()
+        onNodeWithText("Save selection (1 VOD)").performClick()
+        onNodeWithText("\"Weekly pt 3\" has 1 match mark.").assertExists()
+        onNodeWithText("Remove and delete marks").performClick()
+
+        waitUntil(timeoutMillis = 5_000) { projects.projects["/p/Weekly"]?.vods?.size == 1 }
+        assertEquals(Project(name = "Weekly", vods = listOf(v1)), projects.projects["/p/Weekly"])
+        onAllNodesWithTag("picked-3").assertCountEquals(0)
+    }
+
+    @Test
+    fun `cancel leaves the project as it was`() = runComposeUiTest {
+        readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
+        projects.projects["/p/Weekly"] = Project(name = "Weekly", vods = listOf(v1))
+        start()
+        openRecent("Weekly")
+
+        onNodeWithText("Change VODs").performClick()
+        waitForText("Weekly pt 3")
+        onNodeWithTag("vod-3").performClick()
+        onNodeWithText("Cancel").performClick()
+
+        onNodeWithTag("picked-1").assertExists()
+        onAllNodesWithTag("picked-3").assertCountEquals(0)
+        saves.awaitIdle()
+        assertEquals(listOf(v1), projects.projects["/p/Weekly"]?.vods)
+    }
+
+    @Test
+    fun `retention setting changes days left and is saved`() = runComposeUiTest {
+        readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
+        projects.projects["/p/Weekly"] = Project(name = "Weekly", vods = listOf(v1))
+        start()
+
+        onNodeWithText("Settings").performClick()
+        onNodeWithText("60 days (Twitch Partners, or with Turbo or Prime)").performClick()
+        waitUntil(timeoutMillis = 5_000) { settings.current.twitchRetentionDays == 60 }
+        onNodeWithText("Back").performClick()
+        openRecent("Weekly")
+
+        onNodeWithTag("picked-1").assert(hasAnyDescendant(hasText("About 58 days left on Twitch")))
     }
 }

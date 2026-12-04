@@ -20,12 +20,14 @@ import de.fgchamburg.vodhelper.core.project.FileProjectStore
 import de.fgchamburg.vodhelper.core.settings.AppDataDir
 import de.fgchamburg.vodhelper.core.settings.FileSettingsStore
 import de.fgchamburg.vodhelper.core.startgg.StartggApi
+import de.fgchamburg.vodhelper.core.twitch.TwitchAccount
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
 import de.fgchamburg.vodhelper.core.tools.GitHubYtDlpReleases
 import de.fgchamburg.vodhelper.core.tools.HostOs
 import de.fgchamburg.vodhelper.core.tools.SystemProcessRunner
 import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
+import de.fgchamburg.vodhelper.core.twitch.TwitchVideos
 import de.fgchamburg.vodhelper.core.tools.VideoToolsChecker
 import de.fgchamburg.vodhelper.core.tools.VideoToolsLayout
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
@@ -59,6 +61,8 @@ fun main(args: Array<String>) {
         null
     }
     val accounts = Accounts.create(info, KeyringSecretStore(), twitchAuth, StartggApi(http), youtubeAuth)
+    val channelVideos = accounts.filterIsInstance<TwitchAccount>().firstOrNull()?.let { TwitchVideos(it, http) }
+    val thumbnails = HttpThumbnailLoader()
     val settings = FileSettingsStore(AppDataDir.current())
     val projects = FileProjectStore()
     val saves = SaveQueue()
@@ -85,7 +89,10 @@ fun main(args: Array<String>) {
             title = "${info.name} ${info.version}",
             state = rememberWindowState(size = DpSize(1100.dp, 720.dp)),
         ) {
-            AppRoot(info, tools, accounts, settings, projects, SystemFolderPicker, saves, SystemBrowserOpener, updateYtDlp) {
+            AppRoot(
+                info, tools, accounts, settings, projects, SystemFolderPicker, saves, SystemBrowserOpener, updateYtDlp,
+                channelVideos = channelVideos, thumbnails = thumbnails,
+            ) {
                 // After a browser sign-in, come back from the browser.
                 window.toFront()
                 window.requestFocus()

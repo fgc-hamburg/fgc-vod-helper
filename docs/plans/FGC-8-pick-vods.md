@@ -12,11 +12,11 @@
 
 | # | Scope bullet | Verified by |
 |---|---|---|
-| 1 | In a project, the user sees the channel's past broadcasts: thumbnail, title, date, length | `TwitchVideosTest` (request, paging, field mapping, thumbnail size, errors); `VodLabelsTest` (date in the user's time zone, length); `VodPickerScreenTest.shows each broadcast with title, date, length and thumbnail`; `AppRootTest.pick vods from the channel and save them`; snapshot `16-pick-vods.png`; manual (Renato): list real VODs with a signed-in channel |
-| 2 | The user ticks the VODs from one event and saves the selection to the project | `VodPickerScreenTest.ticking and saving call back`; `VodSelectionTest.save keeps download state and refreshes details`; `AppRootTest.pick vods from the channel and save them` (project store holds the picked VODs); `ProjectJsonTest` golden with `thumbnailUrl` |
-| 3 | Picked VODs are always ordered by when the broadcast started | `VodSelectionTest.picked vods are ordered by broadcast start, not by pick order`, `same start orders by id`; `AppRootTest.pick vods…` (ticked newest first, saved oldest first); `ProjectScreenTest.shows picked vods in order` |
-| 4 | Each VOD shows how many days are left before Twitch deletes it, when known | `VodExpiryTest` (boundaries, unreadable date → unknown); `VodLabelsTest.expiry texts`; `SettingsStoreTest`/`FileSettingsStoreTest` retention default + round trip; `SettingsScreenTest.choosing a retention calls back`; `AppRootTest.retention setting changes days left and is saved`; snapshots `16-pick-vods.png`, `19-settings-retention.png` |
-| 5 | The user can change the selection later; removing a VOD warns if it has match marks | `VodSelectionTest.removals with marks`, `save drops marks on removed vods`; `VodPickerScreenTest.removal warning lists vods and marks`; `AppRootTest.changing the selection keeps picked vods ticked`, `removing a vod with marks asks first`; snapshot `18-remove-vod-warning.png` |
+| 1 | In a project, the user sees the channel's past broadcasts: thumbnail, title, date, length | `TwitchVideosTest` (request, paging, field mapping, thumbnail size, errors); `VodLabelsTest` (date in the user's time zone, length); `VodPickerTest.shows each broadcast with thumbnail, title, date, length and days left`; `AppRootTest.pick vods from the channel and save them in broadcast order`; snapshot `23-pick-vods.png`; manual (Renato): list real VODs with a signed-in channel |
+| 2 | The user ticks the VODs from one event and saves the selection to the project | `VodPickerTest.ticking and saving gives the ticked vods`; `VodSelectionTest.save keeps download state and refreshes details from twitch`; `AppRootTest.pick vods from the channel and save them in broadcast order` (project store holds the picked VODs), `cancel leaves the project as it was`; `ProjectJsonTest` golden with `thumbnailUrl` |
+| 3 | Picked VODs are always ordered by when the broadcast started | `VodSelectionTest.picked vods are ordered by broadcast start, not by pick order or id`, `same start orders by id`; `TwitchVideosTest.follows every page and lists newest first`; `AppRootTest.pick vods…` (ticked newest first, saved oldest first); `ProjectScreenTest.shows picked vods numbered in the order given and offers to change them` |
+| 4 | Each VOD shows how many days are left before Twitch deletes it, when known | `VodExpiryTest` (boundaries, unreadable date → unknown); `VodMessagesTest.expiry texts`; `VodLabelsTest.two days or less is a warning, unknown is not`; `FileSettingsStoreTest.twitch retention defaults to 7 days and is kept`; `SettingsScreenTest.shows the twitch retention and choosing one calls back`; `AppRootTest.retention setting changes days left and is saved`; snapshots `23-pick-vods.png`, `27-settings-retention.png` |
+| 5 | The user can change the selection later; removing a VOD warns if it has match marks | `VodSelectionTest.removals with marks lists only removed vods that have marks, in project order`, `a match ending on a removed vod counts as a mark on it`, `save drops marks on removed vods and keeps the others in order`; `VodPickerTest.removing a vod with match marks asks first`, `starts from the project's vods and keeps ones twitch no longer lists`; `AppRootTest.changing the selection asks before removing a vod with marks`; snapshot `25-remove-vod-warning.png` |
 
 ## Approach
 
@@ -50,7 +50,7 @@ core `commonMain`:
 
 core `jvmMain`: `vods/VodLabels.kt` — `class VodLabels(zone: ZoneId)`: `date(iso)`, `row(vod, retentionDays, now, onTwitch)` → `VodRow`. `VodRow` (commonMain) holds ready-to-show strings.
 
-app: `ThumbnailLoader.kt` (interface + JDK implementation with cache), `VodRowView.kt` (thumbnail + texts), `VodPickerScreen.kt` (stateless) + `VodPicker.kt` (loading / ticks / warning state), `RetentionSection.kt` (settings), changes in `ProjectScreen`, `SettingsScreen`, `AppRoot` (`Screen.PICK_VODS`), `Main`.
+app: `ThumbnailLoader.kt` (interface + JDK implementation with cache), `VodRowView.kt` (thumbnail + texts), `VodPickerScreen.kt` (stateless) + `VodPicker.kt` (loading / ticks / warning state; tested in `VodPickerTest`), `RetentionSection.kt` (settings), changes in `ProjectScreen`, `SettingsScreen`, `AppRoot` (`Screen.PICK_VODS`), `Main`.
 
 ## Steps
 
@@ -60,6 +60,10 @@ app: `ThumbnailLoader.kt` (interface + JDK implementation with cache), `VodRowVi
 4. `VodLabels` / `VodRow` / `VodMessages` + jvm tests.
 5. App: thumbnail loader, row view, picker screen + state, project screen section, settings section, AppRoot wiring, Main. UI tests.
 6. Snapshots in `UiSnapshots`, docs (README if a step changes), `make check`.
+
+### Found while building
+
+- **Twitch sign-in polling couldn't be cancelled** with a 0 s interval (`delay(0)` doesn't suspend), which filled the app tests' heap once this ticket added more UI tests. Fixed here first, then the same fix landed on `main` with FGC-6, so this branch no longer carries it.
 
 ## Out of scope
 
