@@ -5,18 +5,21 @@ import de.fgchamburg.vodhelper.core.startgg.StartggAccount
 import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.twitch.TwitchAccount
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
+import de.fgchamburg.vodhelper.core.youtube.YoutubeAccount
+import de.fgchamburg.vodhelper.core.youtube.YoutubeAuth
 import kotlin.coroutines.cancellation.CancellationException
 
 object Accounts {
     /**
      * All accounts, in [AccountKind] order. Twitch renews its sign-in itself when [twitchAuth] is given;
-     * start.gg checks its token when [startggApi] is given.
+     * start.gg checks its token when [startggApi] is given; YouTube renews its sign-in when [youtubeAuth] is given.
      */
     fun create(
         info: AppInfo,
         store: SecretStore,
         twitchAuth: TwitchAuth? = null,
         startggApi: StartggApi? = null,
+        youtubeAuth: YoutubeAuth? = null,
     ): List<Account> =
         AccountKind.entries.map { kind ->
             val configured = when (kind) {
@@ -28,6 +31,7 @@ object Accounts {
             when {
                 kind == AccountKind.TWITCH && twitchAuth != null -> TwitchAccount(stored, twitchAuth)
                 kind == AccountKind.STARTGG && startggApi != null -> StartggAccount(stored, startggApi)
+                kind == AccountKind.YOUTUBE && youtubeAuth != null -> YoutubeAccount(stored, youtubeAuth)
                 else -> stored
             }
         }
