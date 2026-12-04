@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepares a fresh Amp orb (Debian) to build and test the app: JDK 21, the Gradle
-# distribution, and every dependency `make check` needs. Runs again on a stale snapshot,
+# distribution, and every dependency `make check` needs. Build keys (TWITCH_CLIENT_ID,
+# GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) are Amp project secrets, not a .env file. Runs again on a stale snapshot,
 # so each step skips work that is already done.
 # On Linux the bundled video tools (ffmpeg, yt-dlp, VLC) are skipped by design
 # (see ToolPlatform.host); macOS-only steps need a Mac satellite.
@@ -18,8 +19,11 @@ fi
 java -version 2>&1 | head -1
 done_step
 
-step "Local .env (empty keys; the build works without them)"
-make --no-print-directory setup
+# Build keys come from Amp project secrets as environment variables. The Makefile's
+# `include .env` would override them, so don't create .env here, and remove one an
+# older snapshot left with only empty keys.
+step "Remove empty .env so project secrets apply"
+if [ -f .env ] && ! grep -q '^[A-Za-z_][A-Za-z0-9_]*=.' .env; then rm .env; fi
 done_step
 
 # Compiles everything and resolves test dependencies so the first `make check` in a
