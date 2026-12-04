@@ -3,7 +3,7 @@ package de.fgchamburg.vodhelper.core.project
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-const val PROJECT_SCHEMA_VERSION = 1
+const val PROJECT_SCHEMA_VERSION = 2
 
 /** Everything kept in a project's project.json. Property order is the order written to the file. */
 @Serializable
@@ -26,6 +26,8 @@ data class Vod(
     /** ISO-8601 UTC as Twitch gives it, e.g. "2026-11-14T13:00:05Z". */
     val broadcastStart: String,
     val lengthMillis: Long,
+    /** Twitch's thumbnail at 320×180; "" when Twitch has none yet. Added in schema 2. */
+    val thumbnailUrl: String = "",
     /** Relative to the project folder, "/" separators. */
     val localFile: String? = null,
     val download: DownloadState = DownloadState.NOT_STARTED,

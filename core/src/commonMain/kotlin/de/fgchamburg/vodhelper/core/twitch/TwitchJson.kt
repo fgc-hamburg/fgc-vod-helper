@@ -34,3 +34,19 @@ internal class TwitchUser(
     val login: String = "",
     @SerialName("display_name") val displayName: String,
 )
+
+@Serializable
+internal class VideosResponse(val data: List<TwitchVideo> = emptyList(), val pagination: Pagination = Pagination())
+
+@Serializable
+internal class Pagination(val cursor: String? = null)
+
+@Serializable
+internal class TwitchVideo(
+    val id: String,
+    val title: String = "",
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+    /** Like "3h8m33s". */
+    val duration: String = "",
+)

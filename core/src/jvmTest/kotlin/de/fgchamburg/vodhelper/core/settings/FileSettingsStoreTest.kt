@@ -37,6 +37,15 @@ class FileSettingsStoreTest {
     }
 
     @Test
+    fun `twitch retention defaults to 7 days and is kept`() {
+        val store = FileSettingsStore(tempDir())
+        store.file.writeText("""{"setupDone": true}""")
+        assertEquals(7, store.load().twitchRetentionDays)
+        store.save(AppSettings(twitchRetentionDays = 60))
+        assertEquals(60, FileSettingsStore(store.file.parent).load().twitchRetentionDays)
+    }
+
+    @Test
     fun `saves and loads recent projects`() {
         val store = FileSettingsStore(tempDir())
         val settings = AppSettings(true, listOf(RecentProject("/a/Weekly", "Weekly")), "/a")

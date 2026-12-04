@@ -34,7 +34,9 @@ object ProjectJson {
         if (version > PROJECT_SCHEMA_VERSION) {
             ProjectDecodeResult.TooNew
         } else {
-            ProjectDecodeResult.Ok(json.decodeFromJsonElement(Project.serializer(), root))
+            // Older files load with defaults for the new fields and are saved back as the current version.
+            val project = json.decodeFromJsonElement(Project.serializer(), root)
+            ProjectDecodeResult.Ok(project.copy(schemaVersion = PROJECT_SCHEMA_VERSION))
         }
     } catch (e: Exception) {
         ProjectDecodeResult.Unreadable(e.message ?: e::class.simpleName ?: "unknown error")
