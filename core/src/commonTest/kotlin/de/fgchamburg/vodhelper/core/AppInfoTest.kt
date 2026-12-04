@@ -34,4 +34,12 @@ class AppInfoTest {
     fun `from keeps the twitch client id`() {
         assertEquals("abc", AppInfo.from(version = "1.0.0", twitchClientId = "abc").twitchClientId)
     }
+
+    @Test
+    fun `from keeps the google keys and never prints the secret`() {
+        val info = AppInfo.from(version = "1.0.0", googleClientId = "gid", googleClientSecret = "gsecret")
+        assertEquals("gid", info.googleClientId)
+        assertEquals("gsecret", info.googleClientSecret)
+        assertFalse("gsecret" in info.toString())
+    }
 }

@@ -7,8 +7,14 @@ data class AppInfo(
     val twitchConfigured: Boolean,
     val youtubeConfigured: Boolean,
     val twitchClientId: String = "",
+    val googleClientId: String = "",
+    val googleClientSecret: String = "",
 ) {
     val versionLabel: String get() = "Version $version"
+
+    // Google's desktop-app secret ships inside the app, but still isn't printed.
+    override fun toString() =
+        "AppInfo(name=$name, version=$version, twitchConfigured=$twitchConfigured, youtubeConfigured=$youtubeConfigured)"
 
     companion object {
         const val NAME = "FGC VOD Helper"
@@ -24,6 +30,8 @@ data class AppInfo(
             twitchConfigured = twitchClientId.isNotBlank(),
             youtubeConfigured = googleClientId.isNotBlank() && googleClientSecret.isNotBlank(),
             twitchClientId = twitchClientId,
+            googleClientId = googleClientId,
+            googleClientSecret = googleClientSecret,
         )
 
         fun fromBuildConfig() = from(

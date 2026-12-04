@@ -51,6 +51,4 @@ object AccountMessages {
     }
 
     fun connectTitle(kind: AccountKind): String = "Connect ${kind.label}"
-
-    fun connectNotAvailableYet(kind: AccountKind): String = "Signing in to ${kind.label} will be added in a later update."
 }

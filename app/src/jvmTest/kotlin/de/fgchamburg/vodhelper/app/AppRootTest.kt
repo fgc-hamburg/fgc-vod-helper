@@ -3,6 +3,7 @@ package de.fgchamburg.vodhelper.app
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -42,6 +43,14 @@ import de.fgchamburg.vodhelper.core.settings.RecentProject
 import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.startgg.StartggMessages
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
+import de.fgchamburg.vodhelper.core.youtube.YoutubeAuth
+import de.fgchamburg.vodhelper.core.youtube.YoutubeMessages
+import java.net.URI
+import java.net.URLDecoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse.BodyHandlers
+import kotlin.concurrent.thread
 import kotlinx.coroutines.awaitCancellation
 import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
@@ -57,7 +66,22 @@ class AppRootTest {
     private val info = AppInfo.from("1.2.3", twitchClientId = "x", googleClientId = "g", googleClientSecret = "s")
     private val store = InMemorySecretStore()
     private val opened = mutableListOf<String>()
-    private val browser = BrowserOpener { opened += it }
+    private var youtubeRefresh = HttpResponse(200, """{"access_token":"yacc2","expires_in":3599}""")
+
+    // Plays the user's part in Google's sign-in: the browser goes back to the app's local address.
+    private val browser = BrowserOpener { url ->
+        opened += url
+        if (url.startsWith(YoutubeAuth.AUTH_URL)) {
+            val query = URI(url).rawQuery.split('&').associate {
+                val (k, v) = it.split('=', limit = 2)
+                k to URLDecoder.decode(v, Charsets.UTF_8)
+            }
+            thread {
+                val back = URI("${query["redirect_uri"]}/?code=gcode&state=${query["state"]}")
+                HttpClient.newHttpClient().send(HttpRequest.newBuilder(back).build(), BodyHandlers.discarding())
+            }
+        }
+    }
     private val uri = "https://www.twitch.tv/activate?device-code=ABCDEFGH"
     private var refreshAnswer = HttpResponse(200, """{"access_token":"acc2","expires_in":14000,"refresh_token":"ref2"}""")
     private var approve = true
@@ -95,10 +119,20 @@ class AppRootTest {
                     else -> HttpResponse(400, """{"errors":[{"message":"unknown query"}]}""")
                 }
             }
+            YoutubeAuth.TOKEN_URL ->
+                if ("grant_type=refresh_token" in (req.body ?: "")) {
+                    youtubeRefresh
+                } else {
+                    HttpResponse(200, """{"access_token":"yacc","expires_in":3599,"refresh_token":"yref"}""")
+                }
+            YoutubeAuth.CHANNELS_URL -> HttpResponse(200, """{"items":[{"id":"UC1","snippet":{"title":"FGC Hamburg"}}]}""")
             else -> HttpResponse(404, "{}")
         }
     }
-    private val accounts = Accounts.create(info, store, TwitchAuth("cid", fakeHttp, Clock { 1_000 }), StartggApi(fakeHttp))
+    private val accounts = Accounts.create(
+        info, store, TwitchAuth("cid", fakeHttp, Clock { 1_000 }), StartggApi(fakeHttp),
+        YoutubeAuth("gid", "gsecret", fakeHttp, Clock { 1_000 }),
+    )
     private val settings = InMemorySettingsStore()
     private val projects = InMemoryProjectStore()
     private val picker = FolderPicker { _, _ -> "/projects" }
@@ -153,14 +187,41 @@ class AppRootTest {
     }
 
     @Test
-    fun `connect opens the sign-in dialog`() = runComposeUiTest {
+    fun `connect youtube opens google sign-in and shows the channel`() = runComposeUiTest {
         start()
 
-        onAllNodesWithText("Connect")[2].performClick()
-        onNodeWithText("Connect YouTube").assertExists()
-        onNodeWithText("OK").performClick()
-        waitForStatuses()
-        onAllNodesWithText("Connect YouTube").assertCountEquals(0)
+        onNode(hasText("Connect") and hasAnyAncestor(hasTestTag("account-youtube"))).performClick()
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(YoutubeMessages.DONE).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(opened.single().startsWith(YoutubeAuth.AUTH_URL))
+        onNodeWithText(YoutubeMessages.DONE).performClick()
+
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText("Connect YouTube").fetchSemanticsNodes().isEmpty() &&
+                onAllNodesWithText("Checking accounts…").fetchSemanticsNodes().isEmpty()
+        }
+        onNode(hasText("Connected as FGC Hamburg") and hasAnyAncestor(hasTestTag("account-youtube"))).assertExists()
+        assertEquals(AccountStatus.Connected("FGC Hamburg"), accounts[2].status())
+    }
+
+    @Test
+    fun `youtube can be skipped`() = runComposeUiTest {
+        connect(AccountKind.TWITCH, "a")
+        connect(AccountKind.STARTGG, "b")
+        start()
+
+        onNode(hasText("Not connected") and hasAnyAncestor(hasTestTag("account-youtube"))).assertExists()
+        onNodeWithText("Continue").performClick()
+        onNodeWithText("New project").assertIsEnabled()
+    }
+
+    @Test
+    fun `lost youtube access asks to reconnect`() = runComposeUiTest {
+        youtubeRefresh = HttpResponse(400, """{"error":"invalid_grant","error_description":"Token has been expired or revoked."}""")
+        accounts[2].save(AccountCredential("FGC Hamburg", "old", "yref", "UC1", expiresAtEpochSeconds = 0))
+        start()
+
+        onNodeWithText("Access was lost. Reconnect to keep using FGC Hamburg.").assertExists()
+        onNode(hasText("Reconnect") and hasAnyAncestor(hasTestTag("account-youtube"))).assertExists()
     }
 
     private val dialogConnect = hasText(StartggMessages.CONNECT) and hasAnyAncestor(isDialog())

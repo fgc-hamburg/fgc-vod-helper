@@ -35,6 +35,8 @@ import de.fgchamburg.vodhelper.core.twitch.TwitchMessages
 import de.fgchamburg.vodhelper.core.twitch.TwitchSignInState
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
+import de.fgchamburg.vodhelper.core.youtube.YoutubeMessages
+import de.fgchamburg.vodhelper.core.youtube.YoutubeSignInState
 import java.io.File
 import java.nio.file.Path
 import javax.imageio.ImageIO
@@ -105,10 +107,6 @@ class UiSnapshots {
         }
         snapshot(outDir, "06-setup-first-launch.png") { SetupScreen(none, noAction, {}) }
         snapshot(outDir, "07-setup-ready.png") { SetupScreen(ready, noAction, {}) }
-        snapshot(outDir, "08-connect-dialog.png") {
-            SetupScreen(none, noAction, {})
-            ConnectDialog(AccountKind.YOUTUBE, null, {}) {}
-        }
         val twitchUri = "https://www.twitch.tv/activate?device-code=ABCDEFGH"
         snapshot(outDir, "12-twitch-code.png") {
             SetupScreen(none, noAction, {})
@@ -154,6 +152,24 @@ class UiSnapshots {
                 {},
             )
         }
+        snapshot(outDir, "40-youtube-waiting.png") {
+            SetupScreen(none, noAction, {})
+            YoutubeConnectDialog(YoutubeSignInState.WaitingForBrowser("https://accounts.google.com/"), {}, {}, {})
+        }
+        snapshot(outDir, "41-youtube-connected.png") {
+            SetupScreen(none, noAction, {})
+            YoutubeConnectDialog(YoutubeSignInState.Connected("FGC Hamburg"), {}, {}, {})
+        }
+        snapshot(outDir, "42-setup-youtube-reconnect.png") {
+            SetupScreen(ready + (AccountKind.YOUTUBE to AccountStatus.NeedsReconnect("FGC Hamburg")), noAction, {})
+        }
+        snapshot(outDir, "43-youtube-no-channel.png") {
+            SetupScreen(none, noAction, {})
+            YoutubeConnectDialog(
+                YoutubeSignInState.Failed(YoutubeMessages.failed(YoutubeMessages.NO_CHANNEL)), {}, {}, {},
+            )
+        }
+        snapshot(outDir, "44-setup-youtube-connected.png") { SetupScreen(all, noAction, {}) }
         snapshot(outDir, "09-home-missing-account.png") {
             HomeScreen(info, missingStartgg, emptyList(), none2, {}, {}, none2, notice = null)
         }

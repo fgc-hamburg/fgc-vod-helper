@@ -51,6 +51,38 @@ start.gg needs no build key. Each user connects with their own personal token:
 
 start.gg tokens expire after one year. When start.gg stops accepting the token (expired or deleted), the start.gg row says access was lost and offers Reconnect. Being offline doesn't count: the row stays connected.
 
+## YouTube sign-in
+
+YouTube is optional: it's only needed to upload straight from the app. Setup lets you skip it and connect later from Settings.
+
+The app signs in with a Google Cloud project we set up once for the whole team:
+
+1. In [console.cloud.google.com](https://console.cloud.google.com), create a project (e.g. `fgc-vod-helper`) with a Google account the team keeps long-term.
+2. APIs & Services → Library: enable **YouTube Data API v3**.
+3. Google Auth Platform (older consoles: OAuth consent screen):
+   - Branding: app name `FGC HH VOD Helper`, a support and a developer contact email. No logo (a logo triggers a review).
+   - Audience: **External**, status **Testing**. Add every uploader's Google account as a **test user**. Only test users can sign in.
+   - Data access: add the scopes `youtube.upload` (uploads) and `youtube.readonly` (to show the channel name).
+4. Clients → Create client → **Desktop app**. Copy the Client ID and Client secret.
+
+Put both in two places:
+
+- Your local `.env`: run `make setup`, then fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- Releases: add GitHub Actions secrets with the same names.
+
+Google doesn't treat a desktop app's secret as truly secret, because it ships inside the app. It still stays out of the repo.
+
+To sign in, the app opens Google's sign-in page in your browser. After you allow access, the browser goes back to the app (to a temporary address on your own computer) and Setup shows your channel name. If your channel belongs to a Brand Account, pick it during sign-in.
+
+Things to know while the project is in Testing:
+
+- Google signs you out after 7 days. The YouTube row then says access was lost; click Reconnect. Publishing the project to Production (needs Google's app verification) removes this.
+- Until the project passes YouTube's API audit, every uploaded video is private.
+
+If the build has no Google keys, the YouTube row says "Not available in this build of the app". The rest of the app still works.
+
+The full step-by-step guide is in Linear: [Setup: Google Cloud project for YouTube uploads](https://linear.app/xunfosechunfos/document/setup-google-cloud-project-for-youtube-uploads-dcad0e646e01).
+
 ## Bundled video tools
 
 The app ships with the video tools it needs, so nobody has to install them:

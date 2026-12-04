@@ -9,6 +9,8 @@ import de.fgchamburg.vodhelper.core.startgg.StartggAccount
 import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.twitch.TwitchAccount
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
+import de.fgchamburg.vodhelper.core.youtube.YoutubeAccount
+import de.fgchamburg.vodhelper.core.youtube.YoutubeAuth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -66,6 +68,14 @@ class AccountsTest {
         val accounts = Accounts.create(AppInfo.from("1.0.0"), InMemorySecretStore(), startggApi = api)
         assertIs<StartggAccount>(accounts[1])
         assertIs<StoredAccount>(Accounts.create(AppInfo.from("1.0.0"), InMemorySecretStore())[1])
+    }
+
+    @Test
+    fun `youtube renews its sign-in when google sign-in is given`() {
+        val auth = YoutubeAuth("id", "secret", FakeHttpClient { HttpResponse(200, "{}") }, Clock { 0L })
+        val info = AppInfo.from("1.0.0", googleClientId = "id", googleClientSecret = "secret")
+        assertIs<YoutubeAccount>(Accounts.create(info, InMemorySecretStore(), youtubeAuth = auth)[2])
+        assertIs<StoredAccount>(Accounts.create(info, InMemorySecretStore())[2])
     }
 
     private val broken = object : SecretStore {
