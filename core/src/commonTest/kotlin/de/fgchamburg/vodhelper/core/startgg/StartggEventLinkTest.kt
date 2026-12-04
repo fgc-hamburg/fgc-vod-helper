@@ -16,6 +16,7 @@ class StartggEventLinkTest {
         assertEquals(slug, StartggEventLink.slug("  https://start.gg/tournament/t/event/e?tab=1#x  "))
         assertEquals(slug, StartggEventLink.slug("https://smash.gg/tournament/t/event/e"))
         assertEquals(slug, StartggEventLink.slug("tournament/t/event/e"))
+        assertEquals(slug, StartggEventLink.slug("/tournament/t/event/e"))
         assertEquals(slug, StartggEventLink.slug("https://www.start.gg/tournament/t/event/e/brackets/1/2"))
         assertEquals(slug, StartggEventLink.slug("https://www.start.gg/Tournament/T/Event/E"))
     }

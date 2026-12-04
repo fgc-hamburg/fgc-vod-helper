@@ -198,7 +198,7 @@ class UiSnapshots {
         snapshot(
             outDir,
             "32-project-event-not-a-link.png",
-            eventProject(null, "https://www.start.gg/tournament/hamburg-weekly-13/details", StartggMessages.NOT_AN_EVENT_LINK),
+            eventProject(null, "start.gg/tournament/hamburg-weekly-13/details", StartggMessages.NOT_AN_EVENT_LINK),
         )
     }
 }

@@ -140,7 +140,9 @@ class StartggApi(private val http: HttpClient) {
             val parsed = parse(response.body, EventResponse.serializer())
                 ?: return EventAnswer.Done(EventResult.Failed("unexpected answer"))
             parsed.errors.firstOrNull()?.let { return EventAnswer.Done(EventResult.Failed(it.message)) }
-            return EventAnswer.Found(parsed.data?.event)
+            // Only `data` with a null event means "no such event"; an answer without `data` is an error.
+            val data = parsed.data ?: return EventAnswer.Done(EventResult.Failed(error.message.ifBlank { "unexpected answer" }))
+            return EventAnswer.Found(data.event)
         }
     }
 

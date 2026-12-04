@@ -10,6 +10,7 @@ object StartggEventLink {
             .substringBefore('#').substringBefore('?')
             .removePrefix("https://").removePrefix("http://")
             .removePrefix("www.")
+            .removePrefix("/")
         val segments = path.split('/').let { if (it.first() in hosts) it.drop(1) else it }
         if (segments.size < 4 || segments[0] != "tournament" || segments[2] != "event") return null
         val (tournament, event) = segments[1] to segments[3]

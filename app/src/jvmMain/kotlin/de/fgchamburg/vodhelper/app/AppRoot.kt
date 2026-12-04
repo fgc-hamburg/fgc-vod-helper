@@ -237,7 +237,7 @@ fun AppRoot(
                         saveState = saveState,
                         onRename = { newProjectName ->
                             // The text field follows the keys at once; the save is queued right now.
-                            project = current.copy(name = newProjectName)
+                            project = project?.copy(name = newProjectName)
                             if (newProjectName.isBlank()) {
                                 // A blank name is shown while typing but never saved.
                                 nameError = ProjectMessages.NAME_REQUIRED
@@ -283,7 +283,11 @@ fun AppRoot(
                                                     eventLink = result.event.url
                                                     saveChange(open) { it.copy(startggEvent = result.event) }
                                                 }
-                                                is EventLoad.Failed -> eventError = result.message
+                                                is EventLoad.Failed -> {
+                                                    eventError = result.message
+                                                    // start.gg refused the token: Home and Settings now offer Reconnect.
+                                                    if (result.message == StartggMessages.TOKEN_LOST) refreshCount++
+                                                }
                                             }
                                         }
                                     }

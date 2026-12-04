@@ -54,7 +54,7 @@ class StartggEventApiTest {
 
     private val twoPages = fake { page ->
         if (page == 1) {
-            page(2, set("101", "Winners Final", "Alice", "Bob", "[${game(2, 11 to 3, 12 to 2)},${game(1, 11 to 1, 12 to 2)}]"))
+            page(2, set("101", "Winners Final", "Alice", "Bob", "[${game(2, 12 to 2, 11 to 3)},${game(1, 11 to 1, 12 to 2)}]"))
         } else {
             page(2, set("\"preview_9_1_0\"", "Losers Round 1", "Carol", "Dave"))
         }
@@ -170,6 +170,12 @@ class StartggEventApiTest {
     fun `unreachable is offline`() = runTest {
         val http = FakeHttpClient { throw NetworkException("Couldn't reach api.start.gg") }
         assertEquals(EventResult.Offline, StartggApi(http).event("tok", slug))
+    }
+
+    @Test
+    fun `an answer without data fails instead of saying the event doesn't exist`() = runTest {
+        val http = fake { HttpResponse(200, """{"success":false,"message":"Your query complexity is too high"}""") }
+        assertEquals(EventResult.Failed("Your query complexity is too high"), StartggApi(http).event("tok", slug))
     }
 
     @Test
