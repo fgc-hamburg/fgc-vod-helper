@@ -26,7 +26,12 @@ import de.fgchamburg.vodhelper.core.download.DownloadMessages
 import de.fgchamburg.vodhelper.core.download.DownloadQueue
 import de.fgchamburg.vodhelper.core.download.DownloadStatus
 import de.fgchamburg.vodhelper.core.download.VodFetcher
+import de.fgchamburg.vodhelper.core.marking.CutPoints
+import de.fgchamburg.vodhelper.core.marking.MarkMessages
+import de.fgchamburg.vodhelper.core.marking.MarkState
+import de.fgchamburg.vodhelper.core.marking.Marking
 import de.fgchamburg.vodhelper.core.player.PlayerMessages
+import de.fgchamburg.vodhelper.core.player.TimelineVod
 import de.fgchamburg.vodhelper.core.player.Timeline
 import de.fgchamburg.vodhelper.core.project.CreateResult
 import de.fgchamburg.vodhelper.core.project.DownloadState
@@ -90,6 +95,8 @@ fun AppRoot(
     diskSpace: DiskSpace = DiskSpace { Long.MAX_VALUE },
     // Null where the editor isn't needed (tests); then "Open editor" does nothing.
     newPlayer: (() -> VideoPlayer)? = null,
+    // A downloaded VOD's keyframes in microseconds, read or rebuilt (blocking); null when they can't be found.
+    keyframes: (folder: String, vod: TimelineVod) -> List<Long>? = { _, _ -> null },
 ) {
     val initialSettings = remember { settings.load() }
     var screen by remember { mutableStateOf(if (initialSettings.setupDone) Screen.HOME else Screen.SETUP) }
@@ -122,6 +129,10 @@ fun AppRoot(
     var editor by remember { mutableStateOf<EditorSession?>(null) }
     var editorNotice by remember { mutableStateOf<String?>(null) }
     var openingEditor by remember { mutableStateOf(false) }
+    var marking by remember { mutableStateOf<Marking?>(null) }
+    var marks by remember { mutableStateOf(MarkState(emptyList())) }
+    // The marks when an edge drag began; the drag is saved (and becomes one undo step) on release.
+    var dragFrom by remember { mutableStateOf<MarkState?>(null) }
     val startgg = accounts.filterIsInstance<StartggAccount>().firstOrNull()
     val scope = rememberCoroutineScope()
 
@@ -148,6 +159,20 @@ fun AppRoot(
         editor?.close()
         editor = null
         editorNotice = null
+        // The undo steps and a start without its end live only as long as the editor.
+        marking = null
+        marks = MarkState(emptyList())
+        dragFrom = null
+    }
+
+    // Shows [next] and, if its matches changed, saves them.
+    fun setMarks(open: ProjectSession, next: MarkState) {
+        val changed = next.matches != marks.matches
+        marks = next
+        if (changed) {
+            project = project?.copy(matches = next.matches)
+            saveChange(open) { it.copy(matches = next.matches) }
+        }
     }
 
     fun startSession(folder: String, opened: Project) {
@@ -233,6 +258,17 @@ fun AppRoot(
         }
         openingEditor = true
         scope.launch {
+            // Where each VOD can be cut, so marks snap to it. Rebuilding a missing list reads the whole file.
+            val keyframeLists = withContext(Dispatchers.IO) {
+                timeline.vods.map { vod -> runCatching { keyframes(open.folder, vod) }.getOrNull() }
+            }
+            val missing = keyframeLists.indexOfFirst { it == null }
+            if (session !== open || missing >= 0) {
+                openingEditor = false
+                if (session === open) editorNotice = MarkMessages.cutPointsUnreadable(missing)
+                return@launch
+            }
+            val rules = Marking(timeline, timeline.vods.mapIndexed { i, vod -> CutPoints(vod.durationMillis, keyframeLists[i]!!) })
             val started = withContext(Dispatchers.IO) {
                 runCatching { EditorSession(timeline, { Path.of(open.folder).resolve(it).toString() }, create()) }
             }
@@ -246,6 +282,9 @@ fun AppRoot(
                 .onSuccess {
                     editor = it
                     editorNotice = null
+                    marking = rules
+                    marks = MarkState(project?.matches.orEmpty())
+                    dragFrom = null
                     screen = Screen.EDITOR
                 }
                 .onFailure { editorNotice = PlayerMessages.unavailable(it.message ?: "unknown error") }
@@ -493,9 +532,11 @@ fun AppRoot(
                 }
             }
             Screen.EDITOR -> {
+                val open = session
                 val current = project
                 val e = editor
-                if (current != null && e != null) {
+                val m = marking
+                if (open != null && current != null && e != null && m != null) {
                     val state by e.state.collectAsState()
                     val frame by e.frames.collectAsState()
                     EditorScreen(
@@ -506,9 +547,30 @@ fun AppRoot(
                         onPreviousFrame = e::previousFrame,
                         onNextFrame = e::nextFrame,
                         onBack = {
-                            e.close()
-                            editor = null
+                            closeEditor()
                             screen = Screen.PROJECT
+                        },
+                        blocks = m.blocks(marks.matches),
+                        pendingStart = marks.pendingStart,
+                        markMessage = marks.message,
+                        canUndo = marks.canUndo,
+                        onMarkStart = { setMarks(open, m.markStart(marks, state.positionMillis)) },
+                        onMarkEnd = { setMarks(open, m.markEnd(marks, state.positionMillis)) },
+                        onUndo = { setMarks(open, m.undo(marks)) },
+                        onDelete = { setMarks(open, m.delete(marks, it)) },
+                        edgeNear = { global, reach -> m.edgeNear(m.blocks(marks.matches), global, reach) },
+                        onEdgeDrag = { index, edge, global ->
+                            val from = dragFrom ?: marks.also { dragFrom = it }
+                            // Shown while dragging; saved on release.
+                            marks = m.moveEdge(from, index, edge, global)
+                        },
+                        onEdgeDragEnd = {
+                            val from = dragFrom
+                            dragFrom = null
+                            if (from != null && marks.matches != from.matches) {
+                                project = project?.copy(matches = marks.matches)
+                                saveChange(open) { it.copy(matches = marks.matches) }
+                            }
                         },
                     )
                 }

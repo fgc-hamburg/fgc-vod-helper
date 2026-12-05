@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -49,6 +50,8 @@ import de.fgchamburg.vodhelper.core.project.StartggSet
 import de.fgchamburg.vodhelper.core.project.Vod
 import de.fgchamburg.vodhelper.core.project.VodPosition
 import de.fgchamburg.vodhelper.core.player.PlayerMessages
+import de.fgchamburg.vodhelper.core.player.TimelineVod
+import de.fgchamburg.vodhelper.core.marking.MarkMessages
 import de.fgchamburg.vodhelper.app.player.VideoPlayer
 import androidx.compose.ui.semantics.SemanticsProperties
 import java.nio.file.Path
@@ -912,7 +915,14 @@ class AppRootTest {
         ),
     )
 
-    private fun ComposeUiTest.openForEditor(tools: VideoToolsReport = readyTools, newPlayer: () -> VideoPlayer) {
+    // A keyframe every 2 s in every VOD.
+    private val everyTwoSeconds: (String, TimelineVod) -> List<Long>? = { _, vod -> (0 until vod.durationMillis / 2_000).map { it * 2_000_000 } }
+
+    private fun ComposeUiTest.openForEditor(
+        tools: VideoToolsReport = readyTools,
+        keyframes: (String, TimelineVod) -> List<Long>? = everyTwoSeconds,
+        newPlayer: () -> VideoPlayer,
+    ) {
         readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
         projects.projects["/p/Weekly"] = editorProject
         setContent {
@@ -920,6 +930,7 @@ class AppRootTest {
                 info, tools, accounts, settings, projects, picker, saves, browser,
                 channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
                 newPlayer = newPlayer,
+                keyframes = keyframes,
             )
         }
         waitForStatuses()
@@ -975,5 +986,60 @@ class AppRootTest {
 
         waitForText("The video player can't start: no plugins")
         onAllNodesWithTag("editor").assertCountEquals(0)
+    }
+
+    private fun ComposeUiTest.waitForOverallTime(prefix: String) = waitUntil(timeoutMillis = 5_000) {
+        onNodeWithTag("overall-time").fetchSemanticsNode().config[SemanticsProperties.Text].joinToString().startsWith(prefix)
+    }
+
+    @Test
+    fun `marking a match in the editor saves it`() = runComposeUiTest {
+        openForEditor { FakeVideoPlayer() }
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("editor").fetchSemanticsNodes().isNotEmpty() }
+        val vod = editorProject.vods[0].id
+        fun stored() = run { saves.awaitIdle(); projects.projects["/p/Weekly"]?.matches }
+
+        // 5 s snaps back to 4 s; 35 s snaps forward to 36 s.
+        onNodeWithText(PlayerMessages.FORWARD_5).performClick()
+        waitForOverallTime("0:00:05.000")
+        onNodeWithText(MarkMessages.MATCH_START).performClick()
+        onNodeWithText(PlayerMessages.FORWARD_30).performClick()
+        waitForOverallTime("0:00:35.000")
+        onNodeWithText(MarkMessages.MATCH_END).performClick()
+
+        waitForText("Match 1 · VOD 1")
+        onNodeWithText("0:00:04.000 – 0:00:36.000").assertExists()
+        val marked = listOf(Match(VodPosition(vod, 4_000), VodPosition(vod, 36_000)))
+        assertEquals(marked, stored())
+
+        onNodeWithText(MarkMessages.DELETE).performClick()
+        waitForText(MarkMessages.EMPTY_LIST)
+        assertEquals(emptyList(), stored())
+
+        onNodeWithText(MarkMessages.UNDO).performClick()
+        waitForText("Match 1 · VOD 1")
+        assertEquals(marked, stored())
+
+        // Back in the project and in again: the match is still there, the undo steps are not.
+        onNodeWithText(PlayerMessages.BACK).performClick()
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+        waitForText("Match 1 · VOD 1")
+        onNodeWithText(MarkMessages.UNDO).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a vod without a readable keyframe list says so`() = runComposeUiTest {
+        var players = 0
+        openForEditor(keyframes = { _, vod -> if (vod.vodId == editorProject.vods[1].id) null else listOf(0) }) {
+            players++
+            FakeVideoPlayer()
+        }
+
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+
+        waitForText(MarkMessages.cutPointsUnreadable(1))
+        onAllNodesWithTag("editor").assertCountEquals(0)
+        assertEquals(0, players)
     }
 }
