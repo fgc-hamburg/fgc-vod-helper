@@ -220,6 +220,18 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun `downloading again right after cancel waits until the old files are deleted`() = runTest {
+        val h = Harness(this, vod("a"))
+        h.queue.download(listOf("a"))
+        runCurrent()
+        h.queue.cancel("a")
+        h.queue.download(listOf("a"))
+        letStop()
+        assertEquals(listOf("fetch a", "end a", "discard a", "fetch a"), h.fetcher.events)
+        assertEquals(DOWNLOADING, h.state("a"))
+    }
+
+    @Test
     fun `cancel still clears the vod when its files can't be deleted`() = runTest {
         val h = Harness(this, vod("a", PAUSED))
         h.fetcher.discardError = IllegalStateException("file in use")

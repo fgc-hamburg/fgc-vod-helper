@@ -68,6 +68,9 @@ class DownloadQueue(
     /** The VOD being downloaded and its job, a child of [worker]. */
     private var current: Pair<String, Job>? = null
 
+    /** Deletions started by [cancel] that haven't finished, by VOD id. A new download of that VOD waits for its deletion. */
+    private val discards = mutableMapOf<String, Job>()
+
     /** True while a download is running or waiting. */
     val busy: Boolean get() = worker?.isActive == true
 
@@ -100,11 +103,13 @@ class DownloadQueue(
         }
         liveState.update { it - id }
         val running = stopIfRunning(id)
-        scope.launch {
+        val discard = scope.launch {
             running?.join()
             // Files left behind are harmless; the VOD is "not downloaded" either way.
             withContext(ioDispatcher) { runCatching { fetcher.discard(folder, id) } }
         }
+        discards[id] = discard
+        discard.invokeOnCompletion { if (discards[id] === discard) discards.remove(id) }
     }
 
     /** Starts downloading the VODs already marked downloading, e.g. after the project was opened. */
@@ -146,6 +151,8 @@ class DownloadQueue(
     }
 
     private suspend fun downloadWithRetries(id: String) {
+        // Cancelled a moment ago: its old files go first, so the deletion can't hit the new download.
+        discards[id]?.join()
         var retries = 0
         while (true) {
             val vod = vod(id) ?: return
