@@ -1,10 +1,17 @@
 package de.fgchamburg.vodhelper.app
 
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.percentOffset
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -49,6 +56,8 @@ import de.fgchamburg.vodhelper.core.project.StartggSet
 import de.fgchamburg.vodhelper.core.project.Vod
 import de.fgchamburg.vodhelper.core.project.VodPosition
 import de.fgchamburg.vodhelper.core.player.PlayerMessages
+import de.fgchamburg.vodhelper.core.player.TimelineVod
+import de.fgchamburg.vodhelper.core.marking.MarkMessages
 import de.fgchamburg.vodhelper.app.player.VideoPlayer
 import androidx.compose.ui.semantics.SemanticsProperties
 import java.nio.file.Path
@@ -912,14 +921,23 @@ class AppRootTest {
         ),
     )
 
-    private fun ComposeUiTest.openForEditor(tools: VideoToolsReport = readyTools, newPlayer: () -> VideoPlayer) {
+    // A keyframe every 2 s in every VOD.
+    private val everyTwoSeconds: (String, TimelineVod) -> List<Long>? = { _, vod -> (0 until vod.durationMillis / 2_000).map { it * 2_000_000 } }
+
+    private fun ComposeUiTest.openForEditor(
+        tools: VideoToolsReport = readyTools,
+        keyframes: (String, TimelineVod) -> List<Long>? = everyTwoSeconds,
+        project: Project = editorProject,
+        newPlayer: () -> VideoPlayer,
+    ) {
         readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
-        projects.projects["/p/Weekly"] = editorProject
+        projects.projects["/p/Weekly"] = project
         setContent {
             AppRoot(
                 info, tools, accounts, settings, projects, picker, saves, browser,
                 channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
                 newPlayer = newPlayer,
+                keyframes = keyframes,
             )
         }
         waitForStatuses()
@@ -975,5 +993,100 @@ class AppRootTest {
 
         waitForText("The video player can't start: no plugins")
         onAllNodesWithTag("editor").assertCountEquals(0)
+    }
+
+    private fun ComposeUiTest.waitForOverallTime(prefix: String) = waitUntil(timeoutMillis = 5_000) {
+        onNodeWithTag("overall-time").fetchSemanticsNode().config[SemanticsProperties.Text].joinToString().startsWith(prefix)
+    }
+
+    @Test
+    fun `marking a match in the editor saves it`() = runComposeUiTest {
+        openForEditor { FakeVideoPlayer() }
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("editor").fetchSemanticsNodes().isNotEmpty() }
+        val vod = editorProject.vods[0].id
+        fun stored() = run { saves.awaitIdle(); projects.projects["/p/Weekly"]?.matches }
+
+        // 5 s snaps back to 4 s; 35 s snaps forward to 36 s.
+        onNodeWithText(PlayerMessages.FORWARD_5).performClick()
+        waitForOverallTime("0:00:05.000")
+        onNodeWithText(MarkMessages.MATCH_START).performClick()
+        onNodeWithText(PlayerMessages.FORWARD_30).performClick()
+        waitForOverallTime("0:00:35.000")
+        onNodeWithText(MarkMessages.MATCH_END).performClick()
+
+        waitForText("Match 1 · VOD 1")
+        onNodeWithText("0:00:04.000 – 0:00:36.000").assertExists()
+        val marked = listOf(Match(VodPosition(vod, 4_000), VodPosition(vod, 36_000)))
+        assertEquals(marked, stored())
+
+        onNodeWithText(MarkMessages.DELETE).performClick()
+        waitForText(MarkMessages.EMPTY_LIST)
+        assertEquals(emptyList(), stored())
+
+        onNodeWithText(MarkMessages.UNDO).performClick()
+        waitForText("Match 1 · VOD 1")
+        assertEquals(marked, stored())
+
+        // Back in the project and in again: the match is still there, the undo steps are not.
+        onNodeWithText(PlayerMessages.BACK).performClick()
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+        waitForText("Match 1 · VOD 1")
+        onNodeWithText(MarkMessages.UNDO).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a vod without a readable keyframe list says so`() = runComposeUiTest {
+        var players = 0
+        openForEditor(keyframes = { _, vod -> if (vod.vodId == editorProject.vods[1].id) null else listOf(0) }) {
+            players++
+            FakeVideoPlayer()
+        }
+
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+
+        waitForText(MarkMessages.cutPointsUnreadable(1))
+        onAllNodesWithTag("editor").assertCountEquals(0)
+        assertEquals(0, players)
+    }
+
+    @Test
+    fun `dragging a match edge saves on release and ignores marks pressed meanwhile`() = runComposeUiTest {
+        val vod = editorProject.vods[0].id
+        val match = Match(VodPosition(vod, 4_000), VodPosition(vod, 36_000))
+        openForEditor(project = editorProject.copy(matches = listOf(match))) { FakeVideoPlayer() }
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+        waitForText("Match 1 · VOD 1")
+        // A start set at 2:00 and the playhead at 2:30, clear of the drag below, so O would add a match there.
+        repeat(4) { onNodeWithText(PlayerMessages.FORWARD_30).performClick() }
+        waitForOverallTime("0:02:00.000")
+        onNodeWithText(MarkMessages.MATCH_START).performClick()
+        onNodeWithText(PlayerMessages.FORWARD_30).performClick()
+        waitForOverallTime("0:02:30.000")
+        onNodeWithTag("pending-start").assertExists()
+
+        // The match's end sits at 36 s of 14 min on the bar.
+        onNodeWithTag("time-bar").performTouchInput {
+            down(percentOffset(36_000f / 840_000, 0.5f))
+            moveBy(Offset(30f, 0f))
+        }
+        onNodeWithTag("editor").performKeyInput { pressKey(Key.O) }
+        // Ignored: a match added now would vanish again at the next move of the drag.
+        waitForIdle()
+        onNodeWithText("Match 2 · VOD 1").assertDoesNotExist()
+        onNodeWithTag("time-bar").performTouchInput {
+            moveBy(Offset(10f, 0f))
+            up()
+        }
+
+        saves.awaitIdle()
+        val saved = projects.projects["/p/Weekly"]!!.matches
+        assertEquals(1, saved.size, "saved: $saved")
+        assertEquals(match.start, saved[0].start)
+        assertTrue(saved[0].end.millis > 36_000 && saved[0].end.millis % 2_000 == 0L, "saved: $saved")
+        // The key pressed during the drag did nothing; the start still waits for its end.
+        onNodeWithTag("pending-start").assertExists()
+        onNodeWithText(MarkMessages.UNDO).performClick()
+        waitUntil(timeoutMillis = 5_000) { saves.awaitIdle(); projects.projects["/p/Weekly"]!!.matches == listOf(match) }
     }
 }

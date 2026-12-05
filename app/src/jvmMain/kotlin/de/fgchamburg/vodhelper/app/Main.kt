@@ -19,6 +19,7 @@ import de.fgchamburg.vodhelper.core.accounts.KeyringSecretStore
 import de.fgchamburg.vodhelper.core.SystemClock
 import de.fgchamburg.vodhelper.core.download.DownloadTools
 import de.fgchamburg.vodhelper.core.download.FileStoreDiskSpace
+import de.fgchamburg.vodhelper.core.download.KeyframeCache
 import de.fgchamburg.vodhelper.core.download.YtDlpVodFetcher
 import de.fgchamburg.vodhelper.core.http.JdkHttpClient
 import de.fgchamburg.vodhelper.core.project.FileProjectStore
@@ -44,6 +45,7 @@ import de.fgchamburg.vodhelper.core.tools.YtDlpUpdater
 import de.fgchamburg.vodhelper.core.youtube.YoutubeAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.nio.file.Path
 import kotlin.system.exitProcess
 
 // yt-dlp updated from Settings lives in the app-data folder; the bundled copy stays as the fallback.
@@ -127,6 +129,10 @@ fun main(args: Array<String>) {
                 fetcher = fetcher,
                 diskSpace = FileStoreDiskSpace,
                 newPlayer = { LibVlcPlayer(LibVlc.load(VideoToolsLayout.fromSystem() ?: error("the video tools folder isn't set"))) },
+                keyframes = { folder, vod ->
+                    val project = Path.of(folder)
+                    KeyframeCache.readOrBuild(project, vod.vodId, project.resolve(vod.localFile), downloadTools()?.ffprobe, SystemProcessRunner())
+                },
             )
         }
     }

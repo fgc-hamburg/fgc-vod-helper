@@ -1,5 +1,6 @@
 package de.fgchamburg.vodhelper.core.download
 
+import de.fgchamburg.vodhelper.core.tools.ProcessRunner
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -24,6 +25,32 @@ object KeyframeCache {
         } finally {
             Files.deleteIfExists(tmp)
         }
+    }
+
+    /** Reads [video]'s keyframes with ffprobe, ascending; null when ffprobe fails or finds none. */
+    fun probe(ffprobe: String, video: Path, runner: ProcessRunner): List<Long>? {
+        val keyframes = mutableListOf<Long>()
+        val code = runner.stream(MediaProbe.keyframesCommand(ffprobe, video.toString())) { line ->
+            MediaProbe.keyframeMicros(line)?.let { keyframes += it }
+        }
+        return keyframes.sorted().takeIf { code == 0 && it.isNotEmpty() }
+    }
+
+    /**
+     * The cached list, or one rebuilt from [video] with ffprobe and cached when it's missing.
+     * Null when it can't be read or rebuilt ([ffprobe] null: the bundled ffprobe isn't there).
+     */
+    fun readOrBuild(projectFolder: Path, vodId: String, video: Path, ffprobe: String?, runner: ProcessRunner): List<Long>? {
+        read(projectFolder, vodId)?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (ffprobe == null) return null
+        val keyframes = try {
+            probe(ffprobe, video, runner)
+        } catch (e: IOException) {
+            null
+        } ?: return null
+        // The list is usable even if the cache can't be written; it's rebuilt next time.
+        runCatching { write(projectFolder, vodId, keyframes) }
+        return keyframes
     }
 
     /** Null when the file is missing or unreadable. */

@@ -61,6 +61,9 @@ import de.fgchamburg.vodhelper.core.player.Timeline
 import de.fgchamburg.vodhelper.core.player.TimelinePoint
 import java.awt.Color
 import java.awt.image.BufferedImage
+import de.fgchamburg.vodhelper.core.marking.CutPoints
+import de.fgchamburg.vodhelper.core.marking.MarkState
+import de.fgchamburg.vodhelper.core.marking.Marking
 import java.io.File
 import java.time.ZoneId
 import java.nio.file.Path
@@ -391,6 +394,30 @@ class UiSnapshots {
         }
         snapshot(outDir, "60-editor.png", content = editor(PlaybackState(timeline.globalOf(TimelinePoint(1, 1_234_567)), playing = false)))
         snapshot(outDir, "61-editor-playing.png", content = editor(PlaybackState(timeline.globalOf(TimelinePoint(2, 61_000)), playing = true)))
+
+        // Twitch puts a keyframe every 2 s.
+        val marking = Marking(timeline, timeline.vods.map { vod -> CutPoints(vod.durationMillis, (0..vod.durationMillis / 2_000).map { it * 2_000_000 }) })
+        fun at(vod: Int, millis: Long) = timeline.globalOf(TimelinePoint(vod, millis))
+        fun marked(vararg spans: Pair<Long, Long>) = spans.fold(MarkState(emptyList())) { state, (start, end) ->
+            marking.markEnd(marking.markStart(state, start), end)
+        }
+        val four = marked(
+            at(0, 1_803_400) to at(0, 2_391_900),
+            at(0, 2_655_100) to at(0, 3_402_500),
+            at(0, 7_950_000) to at(0, 8_871_300),
+            at(1, 412_700) to at(1, 1_530_200),
+        )
+        fun marks(state: MarkState, position: Long) = @Composable {
+            EditorScreen(
+                "Hamburg Weekly #13", timeline, PlaybackState(position), frame, {}, {}, {}, {}, {}, {},
+                blocks = marking.blocks(state.matches), pendingStart = state.pendingStart, markMessage = state.message, canUndo = state.canUndo,
+            )
+        }
+        snapshot(outDir, "70-editor-matches.png", content = marks(four, at(0, 3_000_000)))
+        val started = marking.markStart(four, at(1, 3_605_300))
+        snapshot(outDir, "71-editor-start-set.png", content = marks(started, at(1, 3_605_300)))
+        val across = marking.markEnd(marking.markStart(four, at(1, 7_400_100)), at(2, 95_000))
+        snapshot(outDir, "72-editor-refused.png", content = marks(across, at(2, 95_000)))
 
         fun editorProject(vods: List<Vod>, live: Map<String, LiveDownload> = emptyMap()) = @Composable {
             ProjectScreen(
