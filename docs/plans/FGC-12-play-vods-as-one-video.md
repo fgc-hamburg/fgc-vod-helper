@@ -135,14 +135,89 @@ object PlayerMessages {
 
 ### Task 2 — libVLC player (main session, needs the Mac)
 
-- `app/src/jvmMain/.../app/player/LibVlc.kt`, `LibVlcPlayer.kt`, `VideoFrames.kt`, `VideoSurface.kt`, `EditorSession.kt`.
-- `app/src/jvmTest/.../app/BundledPlayerTest.kt`: generates two 2 s clips (`testsrc` with a frame counter, `sine`) with the bundled ffmpeg; plays across the boundary (frames keep arriving, position ends up in VOD 2), seeks, steps frames (the frame image changes and comes back), with `--aout=dummy` for headless CI. Runs in `bundledToolsTest` (filter widened to `*Bundled*Test`).
+- `app/src/jvmMain/.../app/player/LibVlc.kt`, `LibVlcPlayer.kt`, `VideoPlayer.kt` (a `VodPlayer` with `frames: StateFlow<ImageBitmap?>`), `VideoSurface.kt`, `EditorSession.kt` (coalesces seeks so dragging doesn't queue old positions).
+- libVLC ignores `:start-time` together with `:start-paused`, so `open` starts playing, waits until libVLC plays, then sets the time and pauses if asked.
+- `app/src/jvmTest/.../app/BundledPlayerTest.kt` (also drives `EditorSession` across the boundary): generates two 2 s clips (`testsrc` with a frame counter, `sine`) with the bundled ffmpeg; plays across the boundary (frames keep arriving, position ends up in VOD 2), seeks, steps frames (the frame image changes and comes back), with `--aout=dummy` for headless CI. Runs in `bundledToolsTest` (filter widened to `*Bundled*Test`).
 - Verified by hand on a Mac satellite with the bundled VLC.
 
 ### Task 3 — editor screen and navigation (subagent)
 
-- `app/src/jvmMain/.../app/EditorScreen.kt`, `TimeBar.kt`; `ProjectScreen.kt` (Open editor button); `AppRoot.kt` (`Screen.EDITOR`, opening/closing the session); `Main.kt` (real player); `UiSnapshots.kt` (60–63); tests `EditorScreenTest`, `ProjectScreenTest`, `AppRootTest`.
-- Exact signatures are given in the task brief.
+Already there (don't change): `core/.../player/*`, `app/.../player/*` (`VideoPlayer`, `LibVlc`, `LibVlcPlayer`, `EditorSession`, `VideoSurface`).
+
+**`app/.../app/TimeBar.kt`** (new)
+
+```kotlin
+@Composable
+fun TimeBar(timeline: Timeline, positionMillis: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier)
+```
+
+- A `Column`: a row of labels (`PlayerMessages.vodLabel(i)`, `labelSmall`) each placed at its VOD's start (use `Layout` or a `Box` with `Modifier.offset` computed from the width via `BoxWithConstraints`), then the bar (`Canvas`, height 28.dp, `testTag("time-bar")`).
+- Bar drawing: each VOD's segment filled, alternating `surfaceVariant` and `surfaceVariant` blended darker (so neighbours differ); the played part (0..position) in `primary` at 35 % alpha on top; a 3.dp vertical line in `onSurface` at every `timeline.boundaries` x; the playhead as a 3.dp `primary` line across the full height.
+- x ↔ time: `x = global / total * width`; `global = (x / width * total).toLong()` clamped to `0..total`.
+- Input on the bar: `pointerInput(timeline) { detectTapGestures { onSeek(globalAt(it.x)) } }` and `pointerInput(timeline) { detectHorizontalDragGestures(onDragStart = { onSeek(globalAt(it.x)) }) { change, _ -> onSeek(globalAt(change.position.x)) } }`.
+
+**`app/.../app/EditorScreen.kt`** (new)
+
+```kotlin
+@Composable
+fun EditorScreen(
+    projectName: String,
+    timeline: Timeline,
+    state: PlaybackState,
+    frame: ImageBitmap?,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onJump: (deltaMillis: Long) -> Unit,
+    onPreviousFrame: () -> Unit,
+    onNextFrame: () -> Unit,
+    onBack: () -> Unit,
+)
+```
+
+- Root `Column(fillMaxSize, padding 16.dp, spacedBy 12.dp)` with `testTag("editor")`, `focusRequester` + `focusable()` + `onPreviewKeyEvent`; `LaunchedEffect(Unit) { requester.requestFocus() }`.
+- Keys (on `KeyEventType.KeyDown` only; return true when handled): `Key.Spacebar` → onTogglePlay; `Key.DirectionLeft` → onJump(if shift −30_000 else −5_000); `Key.DirectionRight` → onJump(if shift 30_000 else 5_000); `Key.Comma` → onPreviousFrame; `Key.Period` → onNextFrame.
+- Top row: `OutlinedButton(onBack) { PlayerMessages.BACK }`, then `projectName` (`titleMedium`).
+- `VideoSurface(frame, Modifier.fillMaxWidth().weight(1f))`.
+- `TimeBar(timeline, state.positionMillis, onSeek, Modifier.fillMaxWidth())`.
+- Row (SpaceBetween): `Text(PlayerMessages.overall(position, total), testTag("overall-time"))` and `Text(PlayerMessages.vodTime(timeline.pointAt(position)), testTag("vod-time"))`, both `bodyLarge` with `FontFamily.Monospace`.
+- Row of buttons (centered, spacedBy 8.dp), in this order: −30 s (onJump(−30_000)), −5 s, ◀ Frame (onPreviousFrame), Play/Pause (`Button`, text `PAUSE` while `state.playing`, else `PLAY`), Frame ▶, +5 s, +30 s. The others are `OutlinedButton`. Every button gets `Modifier.focusProperties { canFocus = false }` so keys always reach the root.
+- `Text(PlayerMessages.KEYS, bodySmall)`.
+
+**`ProjectScreen.kt`**: new parameters at the end: `editorReady: Boolean = false`, `onOpenEditor: () -> Unit = {}`, `editorNotice: String? = null`. When there are VODs, under the VODs section (before `eventSection()`): `Button(onOpenEditor, enabled = editorReady, Modifier.testTag("open-editor")) { PlayerMessages.OPEN_EDITOR }`; if not ready, `Text(PlayerMessages.NOT_ALL_DOWNLOADED, bodyMedium)`; `editorNotice` in the error colour.
+
+**`AppRoot.kt`**
+
+- `Screen.EDITOR`. New parameter `newPlayer: (() -> VideoPlayer)? = null` (null: tests that don't need the editor; then clicking Open editor does nothing).
+- State: `editor: EditorSession?`, `editorNotice: String?`, `openingEditor: Boolean`. `startSession` and project close reset `editorNotice` and close any `editor`.
+- ProjectScreen gets `editorReady = Timeline.of(current.vods) != null`, `editorNotice`, `onOpenEditor`:
+  1. `val timeline = Timeline.of(current.vods) ?: return`; return if `openingEditor`; return if `newPlayer == null`.
+  2. `tools` null → `editorNotice = PlayerMessages.TOOLS_CHECKING` (add `const val TOOLS_CHECKING = "Checking the video tools… try again in a moment."` to `PlayerMessages`). Else `report.require(VideoTool.VLC)`; on `VideoToolUnavailableException` → `editorNotice = e.message`.
+  3. `openingEditor = true`; `scope.launch`: `withContext(Dispatchers.IO) { runCatching { EditorSession(timeline, { Path.of(open.folder).resolve(it).toString() }, newPlayer()) } }`; `openingEditor = false`; if `session !== open` close the new session and stop; on success `editor = it; editorNotice = null; screen = Screen.EDITOR`; on failure `editorNotice = PlayerMessages.unavailable(it.message ?: "unknown error")`.
+- `Screen.EDITOR`: collect `editor.state` and `editor.frames` with `collectAsState()`; show `EditorScreen(current.name, e.timeline, state, frame, e::togglePlay, e::seekTo, e::jump, e::previousFrame, e::nextFrame, onBack = { e.close(); editor = null; screen = Screen.PROJECT })`.
+
+**`Main.kt`**: pass `newPlayer = { LibVlcPlayer(LibVlc.load(VideoToolsLayout.fromSystem() ?: error("the video tools folder isn't set"))) }`.
+
+**Tests** (in `app/src/jvmTest/.../app/`; same style as the existing tests, `runComposeUiTest`):
+
+- `FakeVideoPlayer.kt`: `VideoPlayer` recording calls in a `CopyOnWriteArrayList<String>` as `"open <file> <offset> play|paused"`, `"play"`, `"pause"`, `"seek <ms>"`, `"release"`; `timeMillis` / `ended` settable (`@Volatile`); `frames = MutableStateFlow<ImageBitmap?>(null)`.
+- `EditorScreenTest.kt` with a timeline of three VODs of 600_000, 240_000, 360_000 ms (30/1) and state at 720_000 paused:
+  - `shows the video, the time bar and the controls`: tags `video`, `time-bar` exist; labels "VOD 1", "VOD 2", "VOD 3"; buttons for every control.
+  - `shows the overall time and the vod time`: `overall-time` = "0:12:00.000 / 0:20:00.000", `vod-time` = "VOD 2, 0:02:00.000".
+  - `the play button says pause while playing`.
+  - `buttons jump, step and play`: each button → the right callback/value (−30_000, −5_000, 5_000, 30_000, previous, next, toggle).
+  - `keys jump, step and play`: on tag `editor`, `performKeyInput`: Space, Right (5_000), Left (−5_000), Shift+Right (30_000), Shift+Left (−30_000), Comma, Period. Also after clicking a button, Space still toggles (focus stays usable).
+  - `clicking the time bar seeks`: `performTouchInput { click(center) }` → one seek within 1 % of 600_000; click at `percentOffset(0.25f, .5f)` → within 1 % of 300_000.
+  - `dragging the time bar seeks`: `swipe(centerLeft, centerRight)` → several seeks, increasing, the last within 1 % of 1_200_000.
+- `ProjectScreenTest`: `open editor is offered once every vod is downloaded` (enabled + click calls), `open editor waits for downloads` (disabled + NOT_ALL_DOWNLOADED shown), `editor notice is shown`.
+- `AppRootTest` (project in the in-memory store with two DONE VODs `vods/a.mp4` (media 600_000) and `vods/b.mp4` (media 240_000); tools with every tool Ready):
+  - `open editor plays the project's vods`: open the project, click Open editor → `vod-time` "VOD 1, 0:00:00.000", overall "… / 0:14:00.000"; fake's first call is `"open <folder>/vods/a.mp4 0 paused"` (path via `Path.of(folder).resolve`); click "+30 s" → wait until `overall-time` starts with "0:00:30.000"; click Back → project screen shows, fake's calls end with "release".
+  - `the editor needs the video player`: tools with VLC `ToolStatus.Missing(...)` → after Open editor the VLC message (`ToolMessages.stepBlocked`) shows, still on the project screen.
+  - `a player that can't start says why`: `newPlayer = { throw IllegalStateException("no plugins") }` → "The video player can't start: no plugins".
+- `UiSnapshots.kt`: new `renderEditorScreens(outDir, projectFolder)` called at the end of the test, writing:
+  - `60-editor.png`: `EditorScreen` for three VODs (9_131_000, 7_503_000, 3_912_000 ms), paused at VOD 2 + 1_234_567 ms, with a frame drawn in code: 1280×720 `BufferedImage` of eight vertical colour bars (`Color.HSBtoRGB(i / 8f, 0.6f, 0.85f)`) with a dark band at the bottom → `toComposeImageBitmap()`. No generated art.
+  - `61-editor-playing.png`: same, playing, at VOD 3 + 61_000 ms.
+  - `62-project-open-editor.png`: `ProjectScreen` with the three downloaded VODs (rows + `colourBars` thumbnails), `editorReady = true`. Use `height = DOWNLOADS_HEIGHT` and `thumbnails = 3`.
+  - `63-project-editor-waiting.png`: one VOD still downloading (with its download row), `editorReady = false`.
 
 ## Out of scope
 
