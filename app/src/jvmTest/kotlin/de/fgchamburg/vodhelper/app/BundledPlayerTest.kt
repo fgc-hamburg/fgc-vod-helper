@@ -101,7 +101,7 @@ class BundledPlayerTest {
             player.open(file, 1_500, play = false)
             waitFor("the paused picture at 1.5 s") { player.frameCount > 0 && (player.timeMillis ?: 0) in 1_300..1_700 }
             val opened = player.timeMillis!!
-            Thread.sleep(300)
+            Thread.sleep(800)
             val still = picture(player)
             Thread.sleep(500)
             assertEquals(still, picture(player), "the picture changed while paused")
@@ -109,19 +109,19 @@ class BundledPlayerTest {
 
             // One frame forward (30 fps), then back: the picture changes, then comes back.
             fun settle(): Int {
-                Thread.sleep(400)
+                Thread.sleep(800)
                 return picture(player)
             }
             player.seek(1_500)
             val atStart = settle()
-            println("seek 1500 -> t=${player.timeMillis}")
-            player.seek(1_534)
+            // Opening paused at 1.5 s showed that frame, not the file's first one.
+            assertEquals(atStart, still, "opening paused at 1.5 s didn't show the frame at 1.5 s")
+            // Frame 45 starts at 1_500; frame 46 at 1_533.33, so the step must go to 1_534: VLC sent to 1_533 still shows frame 45.
+            player.seek(FrameRate(30, 1).frameStart(46))
             val next = settle()
-            println("seek 1534 -> t=${player.timeMillis}")
             assertTrue(next != atStart, "a frame forward showed the same picture")
             player.seek(1_500)
             val back = settle()
-            println("seek 1500 -> t=${player.timeMillis}")
             assertEquals(atStart, back, "a frame back didn't show the earlier picture")
 
             player.seek(2_500)

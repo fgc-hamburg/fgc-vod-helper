@@ -71,29 +71,39 @@ class TimelineTest {
 
     @Test
     fun `frame steps inside a vod`() {
-        assertEquals(16, mixed.nextFrame(0))
-        assertEquals(33, mixed.nextFrame(16))
-        assertEquals(16, mixed.previousFrame(33))
-        assertEquals(0, mixed.previousFrame(16))
-        assertEquals(10_033, mixed.nextFrame(10_000))
-        assertEquals(10_066, mixed.nextFrame(10_033))
-        assertEquals(10_000, mixed.previousFrame(10_033))
+        assertEquals(17, mixed.nextFrame(0))
+        assertEquals(34, mixed.nextFrame(17))
+        // At 16 frame 1 (starts 16.67) isn't on screen yet, so the next frame is still frame 1.
+        assertEquals(17, mixed.nextFrame(16))
+        assertEquals(17, mixed.previousFrame(34))
+        assertEquals(0, mixed.previousFrame(17))
+        assertEquals(10_034, mixed.nextFrame(10_000))
+        assertEquals(10_067, mixed.nextFrame(10_034))
+        assertEquals(10_000, mixed.previousFrame(10_034))
+    }
+
+    @Test
+    fun `frame start at a time is the start of the frame on screen`() {
+        assertEquals(0, mixed.frameStartAt(16))
+        assertEquals(17, mixed.frameStartAt(17))
+        assertEquals(17, mixed.frameStartAt(33))
+        assertEquals(10_034, mixed.frameStartAt(10_066))
     }
 
     @Test
     fun `frame steps cross vod boundaries`() {
-        // Last frame of VOD 0 is 599, starting at 9_983; frame 600 would start at 10_000, the end of VOD 0.
+        // Last frame of VOD 0 is 599, starting at 9_983.33 (shown from 9_984); frame 600 would start at 10_000, the end of VOD 0.
         assertEquals(10_000, mixed.nextFrame(9_984))
-        assertEquals(10_000, mixed.nextFrame(9_983))
-        assertEquals(9_983, mixed.previousFrame(10_000))
+        assertEquals(9_984, mixed.nextFrame(9_983))
+        assertEquals(9_984, mixed.previousFrame(10_000))
     }
 
     @Test
     fun `frame steps stay put at the very start and end`() {
         assertEquals(0, mixed.previousFrame(0))
         assertEquals(14_000, mixed.nextFrame(14_000))
-        // Last frame of VOD 1 is 119, starting at 3_966.
-        assertEquals(13_966, mixed.previousFrame(14_000))
+        // Last frame of VOD 1 is 119, starting at 3_966.67.
+        assertEquals(13_967, mixed.previousFrame(14_000))
     }
 
     private fun vod(

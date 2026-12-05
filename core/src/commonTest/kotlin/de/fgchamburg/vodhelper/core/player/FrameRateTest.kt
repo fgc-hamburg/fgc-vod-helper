@@ -9,11 +9,12 @@ class FrameRateTest {
     fun `60 fps frames`() {
         val rate = FrameRate(60, 1)
         assertEquals(0, rate.frameStart(0))
-        assertEquals(16, rate.frameStart(1))
+        // Frame 1 starts at 16.67 ms: a player sent to 16 still shows frame 0.
+        assertEquals(17, rate.frameStart(1))
         assertEquals(50, rate.frameStart(3))
         assertEquals(0, rate.frameAt(0))
-        assertEquals(0, rate.frameAt(15))
-        assertEquals(1, rate.frameAt(16))
+        assertEquals(0, rate.frameAt(16))
+        assertEquals(1, rate.frameAt(17))
         assertEquals(2, rate.frameAt(49))
         assertEquals(3, rate.frameAt(50))
     }
@@ -21,12 +22,13 @@ class FrameRateTest {
     @Test
     fun `29_97 fps frames`() {
         val rate = FrameRate(30000, 1001)
-        assertEquals(33, rate.frameStart(1))
-        assertEquals(66, rate.frameStart(2))
-        assertEquals(33366, rate.frameStart(1000))
-        assertEquals(1, rate.frameAt(33))
-        assertEquals(1000, rate.frameAt(33366))
-        assertEquals(999, rate.frameAt(33365))
+        assertEquals(34, rate.frameStart(1))
+        assertEquals(67, rate.frameStart(2))
+        assertEquals(33367, rate.frameStart(1000))
+        assertEquals(0, rate.frameAt(33))
+        assertEquals(1, rate.frameAt(34))
+        assertEquals(1000, rate.frameAt(33367))
+        assertEquals(999, rate.frameAt(33366))
     }
 
     @Test

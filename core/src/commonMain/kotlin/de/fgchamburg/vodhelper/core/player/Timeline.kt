@@ -37,6 +37,13 @@ class Timeline(val vods: List<TimelineVod>) {
     fun globalOf(point: TimelinePoint): Long =
         starts[point.vodIndex] + point.offsetMillis.coerceIn(0, vods[point.vodIndex].durationMillis)
 
+    /** Start of the frame on screen at [global] (never after it). */
+    fun frameStartAt(global: Long): Long {
+        val (i, offset) = pointAt(global)
+        val rate = vods[i].frameRate
+        return starts[i] + rate.frameStart(rate.frameAt(offset))
+    }
+
     /** Start of the frame after the one at [global], in the next VOD if this one has no more; [global] at the very end. */
     fun nextFrame(global: Long): Long {
         val (i, offset) = pointAt(global)

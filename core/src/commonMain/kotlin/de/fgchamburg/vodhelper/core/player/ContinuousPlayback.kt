@@ -38,8 +38,18 @@ class ContinuousPlayback(
         if (player.ended) seekTo(state.positionMillis) else player.play()
     }
 
+    /**
+     * Pauses on a frame start. The player's time trails the picture it shows while playing, so the paused
+     * picture is set again from the time, and the time bar and the picture agree.
+     */
     fun pause() {
         if (!state.playing) return
+        stop()
+        seekTo(timeline.frameStartAt(state.positionMillis))
+    }
+
+    /** Pauses where the player is, without moving the picture. */
+    private fun stop() {
         followPlayer()
         player.pause()
         state = state.copy(playing = false)
@@ -67,12 +77,12 @@ class ContinuousPlayback(
     fun jump(deltaMillis: Long) = seekTo(state.positionMillis + deltaMillis)
 
     fun nextFrame() {
-        pause()
+        if (state.playing) stop()
         seekTo(timeline.nextFrame(state.positionMillis))
     }
 
     fun previousFrame() {
-        pause()
+        if (state.playing) stop()
         seekTo(timeline.previousFrame(state.positionMillis))
     }
 
