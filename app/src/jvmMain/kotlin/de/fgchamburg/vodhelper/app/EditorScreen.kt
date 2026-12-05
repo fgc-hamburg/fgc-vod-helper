@@ -1,16 +1,24 @@
 package de.fgchamburg.vodhelper.app
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -22,6 +30,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -30,11 +40,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import de.fgchamburg.vodhelper.app.player.VideoSurface
+import de.fgchamburg.vodhelper.core.marking.Edge
+import de.fgchamburg.vodhelper.core.marking.MarkMessages
+import de.fgchamburg.vodhelper.core.marking.MatchBlock
 import de.fgchamburg.vodhelper.core.player.PlaybackState
 import de.fgchamburg.vodhelper.core.player.PlayerMessages
 import de.fgchamburg.vodhelper.core.player.Timeline
 
-/** The player for the project's VODs played back to back, with one time bar for all of them. */
+/**
+ * The player for the project's VODs played back to back, with one time bar for all of them, and the marked
+ * matches: as blocks on the time bar and as a list beside the player.
+ */
 @Composable
 fun EditorScreen(
     projectName: String,
@@ -47,6 +63,17 @@ fun EditorScreen(
     onPreviousFrame: () -> Unit,
     onNextFrame: () -> Unit,
     onBack: () -> Unit,
+    blocks: List<MatchBlock> = emptyList(),
+    pendingStart: Long? = null,
+    markMessage: String? = null,
+    canUndo: Boolean = false,
+    onMarkStart: () -> Unit = {},
+    onMarkEnd: () -> Unit = {},
+    onUndo: () -> Unit = {},
+    onDelete: (index: Int) -> Unit = {},
+    edgeNear: (globalMillis: Long, toleranceMillis: Long) -> Pair<Int, Edge>? = { _, _ -> null },
+    onEdgeDrag: (index: Int, edge: Edge, globalMillis: Long) -> Unit = { _, _, _ -> },
+    onEdgeDragEnd: () -> Unit = {},
 ) {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { requester.requestFocus() }
@@ -59,12 +86,15 @@ fun EditorScreen(
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.Spacebar -> onTogglePlay()
-                    Key.DirectionLeft -> onJump(if (event.isShiftPressed) -30_000 else -5_000)
-                    Key.DirectionRight -> onJump(if (event.isShiftPressed) 30_000 else 5_000)
-                    Key.Comma -> onPreviousFrame()
-                    Key.Period -> onNextFrame()
+                when {
+                    event.key == Key.Spacebar -> onTogglePlay()
+                    event.key == Key.DirectionLeft -> onJump(if (event.isShiftPressed) -30_000 else -5_000)
+                    event.key == Key.DirectionRight -> onJump(if (event.isShiftPressed) 30_000 else 5_000)
+                    event.key == Key.Comma -> onPreviousFrame()
+                    event.key == Key.Period -> onNextFrame()
+                    event.key == Key.I -> onMarkStart()
+                    event.key == Key.O -> onMarkEnd()
+                    event.key == Key.Z && (event.isCtrlPressed || event.isMetaPressed) -> onUndo()
                     else -> return@onPreviewKeyEvent false
                 }
                 true
@@ -75,8 +105,18 @@ fun EditorScreen(
             OutlinedButton(onClick = onBack, modifier = noFocus) { Text(PlayerMessages.BACK) }
             Text(projectName, style = MaterialTheme.typography.titleMedium)
         }
-        VideoSurface(frame, Modifier.fillMaxWidth().weight(1f))
-        TimeBar(timeline, state.positionMillis, onSeek, Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            VideoSurface(frame, Modifier.weight(1f).fillMaxHeight())
+            MatchPanel(
+                blocks, state.positionMillis, pendingStart, markMessage, canUndo,
+                onMarkStart, onMarkEnd, onUndo, onDelete, onSeek, noFocus,
+                Modifier.width(PANEL_WIDTH).fillMaxHeight(),
+            )
+        }
+        TimeBar(
+            timeline, state.positionMillis, onSeek, Modifier.fillMaxWidth(),
+            blocks = blocks, pendingStart = pendingStart, edgeNear = edgeNear, onEdgeDrag = onEdgeDrag, onEdgeDragEnd = onEdgeDragEnd,
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             val timeStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace)
             Text(PlayerMessages.overall(state.positionMillis, timeline.totalMillis), style = timeStyle, modifier = Modifier.testTag("overall-time"))
@@ -96,5 +136,66 @@ fun EditorScreen(
             OutlinedButton(onClick = { onJump(30_000) }, modifier = noFocus) { Text(PlayerMessages.FORWARD_30) }
         }
         Text(PlayerMessages.KEYS, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private val PANEL_WIDTH = 320.dp
+
+/** The mark buttons, what the last mark said, and the list of matches. A row holding the playhead is highlighted. */
+@Composable
+private fun MatchPanel(
+    blocks: List<MatchBlock>,
+    positionMillis: Long,
+    pendingStart: Long?,
+    message: String?,
+    canUndo: Boolean,
+    onMarkStart: () -> Unit,
+    onMarkEnd: () -> Unit,
+    onUndo: () -> Unit,
+    onDelete: (Int) -> Unit,
+    onSeek: (Long) -> Unit,
+    noFocus: Modifier,
+    modifier: Modifier,
+) {
+    Column(modifier.testTag("match-panel"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(MarkMessages.MATCHES, style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onUndo, enabled = canUndo, modifier = noFocus) { Text(MarkMessages.UNDO) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onMarkStart, modifier = noFocus.weight(1f)) { Text(MarkMessages.MATCH_START) }
+            Button(onClick = onMarkEnd, modifier = noFocus.weight(1f)) { Text(MarkMessages.MATCH_END) }
+        }
+        Text(MarkMessages.KEYS, style = MaterialTheme.typography.bodySmall)
+        pendingStart?.let {
+            Text(MarkMessages.pendingStart(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("pending-start"))
+        }
+        message?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("mark-message"))
+        }
+        if (blocks.isEmpty()) {
+            Text(MarkMessages.EMPTY_LIST, style = MaterialTheme.typography.bodySmall)
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(blocks, key = { it.index }) { block ->
+                val current = positionMillis >= block.startMillis && positionMillis < block.endMillis
+                Surface(
+                    color = if (current) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = noFocus.fillMaxWidth().testTag("match-${block.number}").clickable { onSeek(block.startMillis) },
+                ) {
+                    Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                            Text(MarkMessages.title(block), style = MaterialTheme.typography.labelLarge)
+                            Text(MarkMessages.span(block), style = mono)
+                            Text(MarkMessages.length(block), style = mono)
+                        }
+                        TextButton(onClick = { onDelete(block.index) }, modifier = noFocus) { Text(MarkMessages.DELETE) }
+                    }
+                }
+            }
+        }
     }
 }

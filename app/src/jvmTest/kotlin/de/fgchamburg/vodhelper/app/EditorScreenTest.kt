@@ -3,8 +3,12 @@ package de.fgchamburg.vodhelper.app
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.percentOffset
@@ -15,6 +19,9 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import de.fgchamburg.vodhelper.core.marking.Edge
+import de.fgchamburg.vodhelper.core.marking.MarkMessages
+import de.fgchamburg.vodhelper.core.marking.MatchBlock
 import de.fgchamburg.vodhelper.core.player.FrameRate
 import de.fgchamburg.vodhelper.core.player.PlaybackState
 import de.fgchamburg.vodhelper.core.player.PlayerMessages
@@ -40,7 +47,14 @@ class EditorScreenTest {
     private val calls = mutableListOf<String>()
     private val seeks get() = calls.filter { it.startsWith("seek ") }.map { it.removePrefix("seek ").toLong() }
 
-    private fun ComposeUiTest.show(state: PlaybackState = paused) = setContent {
+    private fun ComposeUiTest.show(
+        state: PlaybackState = paused,
+        blocks: List<MatchBlock> = emptyList(),
+        pendingStart: Long? = null,
+        message: String? = null,
+        canUndo: Boolean = true,
+        edgeNear: (Long, Long) -> Pair<Int, Edge>? = { _, _ -> null },
+    ) = setContent {
         AppTheme {
             EditorScreen(
                 projectName = "Weekly",
@@ -53,6 +67,17 @@ class EditorScreenTest {
                 onPreviousFrame = { calls += "previous" },
                 onNextFrame = { calls += "next" },
                 onBack = { calls += "back" },
+                blocks = blocks,
+                pendingStart = pendingStart,
+                markMessage = message,
+                canUndo = canUndo,
+                onMarkStart = { calls += "start" },
+                onMarkEnd = { calls += "end" },
+                onUndo = { calls += "undo" },
+                onDelete = { calls += "delete $it" },
+                edgeNear = edgeNear,
+                onEdgeDrag = { index, edge, global -> calls += "drag $index $edge $global" },
+                onEdgeDragEnd = { calls += "drag end" },
             )
         }
     }
@@ -157,5 +182,92 @@ class EditorScreenTest {
         assertTrue(seeks.size > 2, "seeks: $seeks")
         assertEquals(seeks.sorted(), seeks)
         assertNear(1_200_000, seeks.last())
+    }
+
+    // Match 1 is in VOD 1, match 2 in VOD 2 (which starts at 10:00 on the time bar).
+    private val two = listOf(MatchBlock(0, 0, 154_000, 300_000), MatchBlock(1, 1, 610_000, 700_000))
+
+    @Test
+    fun `mark buttons and keys call back`() = runComposeUiTest {
+        show()
+        waitForIdle()
+
+        onNodeWithText(MarkMessages.MATCH_START).performClick()
+        onNodeWithText(MarkMessages.MATCH_END).performClick()
+        onNodeWithText(MarkMessages.UNDO).performClick()
+        onNodeWithTag("editor").performKeyInput {
+            pressKey(Key.I)
+            pressKey(Key.O)
+            pressKey(Key.Z)
+            withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) }
+            withKeyDown(Key.MetaLeft) { pressKey(Key.Z) }
+        }
+
+        assertEquals(listOf("start", "end", "undo", "start", "end", "undo", "undo"), calls)
+    }
+
+    @Test
+    fun `undo is off with nothing to undo`() = runComposeUiTest {
+        show(canUndo = false)
+
+        onNodeWithText(MarkMessages.UNDO).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `lists each match with start, end and length`() = runComposeUiTest {
+        show(blocks = two)
+
+        onNodeWithText("Match 1 · VOD 1").assertExists()
+        onNodeWithText("0:02:34.000 – 0:05:00.000").assertExists()
+        onNodeWithText("Length 0:02:26.000").assertExists()
+        onNodeWithText("Match 2 · VOD 2").assertExists()
+        onNodeWithText("0:10:10.000 – 0:11:40.000").assertExists()
+        onNodeWithText("Length 0:01:30.000").assertExists()
+        onNodeWithText(MarkMessages.EMPTY_LIST).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an empty list says how to mark, and a set start and a refusal show`() = runComposeUiTest {
+        show(pendingStart = 154_000, message = MarkMessages.ACROSS_VODS)
+
+        onNodeWithText(MarkMessages.EMPTY_LIST).assertExists()
+        onNodeWithTag("pending-start").assertTextEquals(MarkMessages.pendingStart(154_000))
+        onNodeWithTag("mark-message").assertTextEquals(MarkMessages.ACROSS_VODS)
+    }
+
+    @Test
+    fun `clicking a match jumps to its start and delete removes it`() = runComposeUiTest {
+        show(blocks = two)
+
+        onNodeWithTag("match-2").performClick()
+        onNode(hasText(MarkMessages.DELETE) and hasAnyAncestor(hasTestTag("match-1"))).performClick()
+
+        assertEquals(listOf("seek 610000", "delete 0"), calls)
+    }
+
+    // The block edge at the middle of the bar, 10:00.
+    private val edgeInMiddle: (Long, Long) -> Pair<Int, Edge>? = { global, reach -> if (abs(global - 600_000) <= reach) 0 to Edge.END else null }
+
+    @Test
+    fun `dragging a block edge moves that mark instead of the playhead`() = runComposeUiTest {
+        show(blocks = listOf(MatchBlock(0, 0, 300_000, 600_000)), edgeNear = edgeInMiddle)
+
+        onNodeWithTag("time-bar").performTouchInput { swipe(center, percentOffset(0.75f, 0.5f)) }
+
+        assertTrue(seeks.isEmpty(), "calls: $calls")
+        val drags = calls.filter { it.startsWith("drag 0 END ") }.map { it.removePrefix("drag 0 END ").toLong() }
+        assertTrue(drags.isNotEmpty(), "calls: $calls")
+        assertNear(900_000, drags.last())
+        assertEquals("drag end", calls.last())
+    }
+
+    @Test
+    fun `a click on a block edge without moving seeks`() = runComposeUiTest {
+        show(blocks = listOf(MatchBlock(0, 0, 300_000, 600_000)), edgeNear = edgeInMiddle)
+
+        onNodeWithTag("time-bar").performTouchInput { click(center) }
+
+        assertEquals(1, calls.size, "calls: $calls")
+        assertNear(600_000, seeks.single())
     }
 }
