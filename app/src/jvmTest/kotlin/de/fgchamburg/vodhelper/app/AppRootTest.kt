@@ -1,6 +1,12 @@
 package de.fgchamburg.vodhelper.app
 
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.percentOffset
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -921,10 +927,11 @@ class AppRootTest {
     private fun ComposeUiTest.openForEditor(
         tools: VideoToolsReport = readyTools,
         keyframes: (String, TimelineVod) -> List<Long>? = everyTwoSeconds,
+        project: Project = editorProject,
         newPlayer: () -> VideoPlayer,
     ) {
         readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
-        projects.projects["/p/Weekly"] = editorProject
+        projects.projects["/p/Weekly"] = project
         setContent {
             AppRoot(
                 info, tools, accounts, settings, projects, picker, saves, browser,
@@ -1041,5 +1048,45 @@ class AppRootTest {
         waitForText(MarkMessages.cutPointsUnreadable(1))
         onAllNodesWithTag("editor").assertCountEquals(0)
         assertEquals(0, players)
+    }
+
+    @Test
+    fun `dragging a match edge saves on release and ignores marks pressed meanwhile`() = runComposeUiTest {
+        val vod = editorProject.vods[0].id
+        val match = Match(VodPosition(vod, 4_000), VodPosition(vod, 36_000))
+        openForEditor(project = editorProject.copy(matches = listOf(match))) { FakeVideoPlayer() }
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+        waitForText("Match 1 · VOD 1")
+        // A start set at 2:00 and the playhead at 2:30, clear of the drag below, so O would add a match there.
+        repeat(4) { onNodeWithText(PlayerMessages.FORWARD_30).performClick() }
+        waitForOverallTime("0:02:00.000")
+        onNodeWithText(MarkMessages.MATCH_START).performClick()
+        onNodeWithText(PlayerMessages.FORWARD_30).performClick()
+        waitForOverallTime("0:02:30.000")
+        onNodeWithTag("pending-start").assertExists()
+
+        // The match's end sits at 36 s of 14 min on the bar.
+        onNodeWithTag("time-bar").performTouchInput {
+            down(percentOffset(36_000f / 840_000, 0.5f))
+            moveBy(Offset(30f, 0f))
+        }
+        onNodeWithTag("editor").performKeyInput { pressKey(Key.O) }
+        // Ignored: a match added now would vanish again at the next move of the drag.
+        waitForIdle()
+        onNodeWithText("Match 2 · VOD 1").assertDoesNotExist()
+        onNodeWithTag("time-bar").performTouchInput {
+            moveBy(Offset(10f, 0f))
+            up()
+        }
+
+        saves.awaitIdle()
+        val saved = projects.projects["/p/Weekly"]!!.matches
+        assertEquals(1, saved.size, "saved: $saved")
+        assertEquals(match.start, saved[0].start)
+        assertTrue(saved[0].end.millis > 36_000 && saved[0].end.millis % 2_000 == 0L, "saved: $saved")
+        // The key pressed during the drag did nothing; the start still waits for its end.
+        onNodeWithTag("pending-start").assertExists()
+        onNodeWithText(MarkMessages.UNDO).performClick()
+        waitUntil(timeoutMillis = 5_000) { saves.awaitIdle(); projects.projects["/p/Weekly"]!!.matches == listOf(match) }
     }
 }

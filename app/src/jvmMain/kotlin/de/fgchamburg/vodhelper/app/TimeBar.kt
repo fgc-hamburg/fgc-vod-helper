@@ -125,8 +125,11 @@ fun TimeBar(
                             val global = globalAt(change.position.x, width)
                             when {
                                 edge == null -> seek(global)
+                                dragging -> drag(edge.first, edge.second, global)
                                 // An edge only moves once the pointer really moved, so a click on it doesn't nudge it.
-                                dragging || abs(change.position.x - down.position.x) > viewConfiguration.touchSlop -> {
+                                abs(change.position.x - down.position.x) > viewConfiguration.touchSlop -> {
+                                    // The matches may have changed since the press (a key); then the grab is off.
+                                    if (findEdge(globalAt(down.position.x, width), reach(width)) != edge) break
                                     dragging = true
                                     drag(edge.first, edge.second, global)
                                 }

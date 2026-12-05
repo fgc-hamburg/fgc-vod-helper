@@ -12,6 +12,8 @@ object MarkMessages {
     const val KEYS = "Keys: I match start · O match end · Ctrl / Cmd + Z undo"
     const val EMPTY_LIST = "No matches yet. Go to where a match begins and press Match start, then Match end where it finishes."
 
+    const val PREPARING = "Finding where each VOD can be cut… the first time this can take a few minutes."
+    const val START_AT_END = "This is the very end of the last VOD, so no match can start here."
     const val NO_START = "Set the match start first, then the match end."
     const val END_BEFORE_START = "The match end has to come after its start. Go past the start, or set a new start."
     const val ACROSS_VODS =

@@ -165,8 +165,10 @@ fun AppRoot(
         dragFrom = null
     }
 
-    // Shows [next] and, if its matches changed, saves them.
+    // Shows [next] and, if its matches changed, saves them. Ignored during an edge drag: the drag's release would
+    // otherwise overwrite this change with the marks from when it began.
     fun setMarks(open: ProjectSession, next: MarkState) {
+        if (dragFrom != null) return
         val changed = next.matches != marks.matches
         marks = next
         if (changed) {
@@ -257,6 +259,7 @@ fun AppRoot(
             return
         }
         openingEditor = true
+        editorNotice = MarkMessages.PREPARING
         scope.launch {
             // Where each VOD can be cut, so marks snap to it. Rebuilding a missing list reads the whole file.
             val keyframeLists = withContext(Dispatchers.IO) {

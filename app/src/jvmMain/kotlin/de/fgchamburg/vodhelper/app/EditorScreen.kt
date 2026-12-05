@@ -86,15 +86,16 @@ fun EditorScreen(
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val command = event.isCtrlPressed || event.isMetaPressed
                 when {
                     event.key == Key.Spacebar -> onTogglePlay()
                     event.key == Key.DirectionLeft -> onJump(if (event.isShiftPressed) -30_000 else -5_000)
                     event.key == Key.DirectionRight -> onJump(if (event.isShiftPressed) 30_000 else 5_000)
                     event.key == Key.Comma -> onPreviousFrame()
                     event.key == Key.Period -> onNextFrame()
-                    event.key == Key.I -> onMarkStart()
-                    event.key == Key.O -> onMarkEnd()
-                    event.key == Key.Z && (event.isCtrlPressed || event.isMetaPressed) -> onUndo()
+                    event.key == Key.I && !command -> onMarkStart()
+                    event.key == Key.O && !command -> onMarkEnd()
+                    event.key == Key.Z && command && !event.isShiftPressed -> onUndo()
                     else -> return@onPreviewKeyEvent false
                 }
                 true

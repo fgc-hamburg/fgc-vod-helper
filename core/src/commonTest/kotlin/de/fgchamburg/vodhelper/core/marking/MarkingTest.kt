@@ -63,6 +63,13 @@ class MarkingTest {
     }
 
     @Test
+    fun `a start at the very end is refused`() {
+        val refused = marking.markStart(empty, 16_000)
+        assertEquals(MarkMessages.START_AT_END, refused.message)
+        assertNull(refused.pendingStart)
+    }
+
+    @Test
     fun `end without a start is refused`() {
         val refused = marking.markEnd(empty, 5_000)
         assertEquals(MarkMessages.NO_START, refused.message)

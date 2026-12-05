@@ -12,10 +12,10 @@
 
 | # | Scope bullet | Verified by |
 |---|---|---|
-| 1 | The user sets "match start" and "match end" at the current position with a button or key | `MarkingTest.start then end adds a snapped match`, `end without a start is refused`; `EditorScreenTest.mark buttons and keys call back`; `AppRootTest.marking a match in the editor saves it`; snapshots 70, 71; manual (Renato, macOS/Windows, real player) |
+| 1 | The user sets "match start" and "match end" at the current position with a button or key | `MarkingTest.start then end adds a snapped match`, `end without a start is refused`, `a start at the very end is refused`; `EditorScreenTest.mark buttons and keys call back`; `AppRootTest.marking a match in the editor saves it`; snapshots 70, 71; manual (Renato, macOS/Windows, real player) |
 | 2 | Marks snap to a cut point, always widening the match (never trimming), and the time bar shows exactly where the cut lands | `CutPointsTest` (at or before / at or after, on a keyframe, before the first / after the last keyframe, µs → ms); `MarkingTest.start snaps back and end snaps forward`, `an end exactly on a vod boundary belongs to the earlier vod`; blocks are drawn from the snapped, saved values (`MarkingTest.blocks are the saved marks on the time bar`); snapshot 70 |
 | 3 | Marked matches appear as blocks on the time bar and in a list beside the player: start, end, length | `MarkingTest.blocks…`; `MarkMessagesTest`; `EditorScreenTest.lists each match with start, end and length`; snapshot 70 |
-| 4 | Clicking a match in the list jumps to it; dragging a block's edge on the time bar moves that mark | `EditorScreenTest.clicking a match jumps to its start`; `TimeBarTest.dragging a block edge moves that mark`, `a click near an edge without moving seeks`; `MarkingTest.moving an edge…` (snapped, stops at neighbours / VOD edges / its other edge, one undo step); `MarkingTest.edgeNear…` |
+| 4 | Clicking a match in the list jumps to it; dragging a block's edge on the time bar moves that mark | `EditorScreenTest.clicking a match jumps to its start`; `EditorScreenTest.dragging a block edge moves that mark instead of the playhead`, `a click on a block edge without moving seeks`; `AppRootTest.dragging a match edge saves on release and ignores marks pressed meanwhile`; `MarkingTest.moving an edge…` (snapped, stops at neighbours / VOD edges / its other edge, one undo step); `MarkingTest.edgeNear…` |
 | 5 | The user can delete a match, and undo the last change | `MarkingTest.delete…`, `undo…` (add, delete, move; several steps; nothing to undo); `EditorScreenTest.delete and undo call back`; `AppRootTest.marking a match in the editor saves it` (delete + undo saved) |
 | 6 | A match can't overlap another or run across two VODs; the app explains why | `MarkingTest.a start inside a match is refused`, `a match covering another is refused`, `a match across two vods is refused`, `an edge stops at …`; snapshot 72 |
 | — | Agent notes: keyframe list from FGC-10; marks stored as (vodId, offset at keyframe); undo in memory only | `KeyframeCacheTest.readOrBuild…`; `AppRootTest.a vod without a readable keyframe list says so`; no model change (schema stays 3) |
@@ -33,7 +33,9 @@
 7. **Undo**: button + Ctrl+Z / Cmd+Z. Covers add, delete, move. Unlimited steps in memory, cleared when leaving the editor. Delete is a button per list row, no confirmation (undo exists).
 8. **List**: "Match n · VOD k", start – end, length, all `h:mm:ss.mmm` on the time bar's clock. Clicking a row seeks to its start. The row holding the playhead is highlighted.
 9. **Boundary rule**: a playhead exactly on a VOD boundary belongs to the next VOD for a start (as `Timeline.pointAt`) and to the previous VOD (at its end) for an end.
-10. **Order**: `project.matches` stays sorted by place on the time bar. Matches whose VOD isn't on the timeline (can't happen through the UI) are kept, at the end, and not shown.
+10. **During an edge drag** the mark keys and buttons (start, end, undo, delete) do nothing: the drag's release saves the marks from when it began plus the move, which would silently drop a change made meanwhile (found in self-review). I / O ignore Ctrl/Cmd; Shift+Cmd+Z (redo elsewhere) isn't undo.
+11. **Opening the editor** says "Finding where each VOD can be cut…" while keyframe lists load (a rebuild reads the whole file).
+12. **Order**: `project.matches` stays sorted by place on the time bar. Matches whose VOD isn't on the timeline (can't happen through the UI) are kept, at the end, and not shown.
 
 ### Code
 
@@ -92,7 +94,7 @@ app:
 1. **Cut points** — `CutPoints` + `CutPointsTest`: keyframes [0, 2_000_500, 4_000_999] µs in a 5_000 ms VOD → millis [0, 2000, 4000, 5000]; atOrBefore(3_999)=2000, atOrBefore(4_000)=4000, atOrAfter(2_001)=4000, atOrAfter(4_001)=5000; first keyframe at 1_000_000 µs: atOrBefore(500)=0; keyframes beyond the duration dropped; unsorted / duplicate input handled.
 2. **Marking rules** — `MarkState`, `MatchBlock`, `Edge`, `Marking`, `MarkMessages` + `MarkingTest` / `MarkMessagesTest`, on a 2-VOD timeline (10 s with keyframes every 2 s, 6 s with keyframes every 3 s). Cases listed in Acceptance checks.
 3. **Keyframe list for the editor** — `KeyframeCache.readOrBuild` + tests with a fake `ProcessRunner` (cache present → no ffprobe call; missing → ffprobe called, list written; ffprobe fails or no keyframes → null; ffprobe path null → null). Fetcher reuses the probe helper; its tests stay green.
-4. **Time bar and editor screen** — `TimeBar`, `EditorScreen` changes + `TimeBarTest`, `EditorScreenTest` additions.
+4. **Time bar and editor screen** — `TimeBar`, `EditorScreen` changes + `EditorScreenTest` additions (the time bar is tested through the editor screen).
 5. **Wiring** — `AppRoot`, `Main`, existing editor tests pass `keyframes`; `AppRootTest.marking a match in the editor saves it`, `a vod without a readable keyframe list says so`.
 6. **Snapshots** — 70–72.
 

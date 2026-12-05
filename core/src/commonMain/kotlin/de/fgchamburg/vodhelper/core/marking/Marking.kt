@@ -51,6 +51,8 @@ class Marking(val timeline: Timeline, private val cuts: List<CutPoints>) {
             return state.copy(message = MarkMessages.insideMatch(it.number))
         }
         val point = timeline.pointAt(g)
+        // Only the very end of the time bar: nothing comes after it.
+        if (point.offsetMillis >= timeline.vods[point.vodIndex].durationMillis) return state.copy(message = MarkMessages.START_AT_END)
         val start = timeline.starts[point.vodIndex] + cuts[point.vodIndex].atOrBefore(point.offsetMillis)
         return state.copy(pendingStart = start, message = null)
     }

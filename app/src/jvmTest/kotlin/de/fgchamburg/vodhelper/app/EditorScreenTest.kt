@@ -201,6 +201,12 @@ class EditorScreenTest {
             pressKey(Key.Z)
             withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) }
             withKeyDown(Key.MetaLeft) { pressKey(Key.Z) }
+            // Not ours: Cmd+O, Cmd+I, redo.
+            withKeyDown(Key.MetaLeft) {
+                pressKey(Key.O)
+                pressKey(Key.I)
+                withKeyDown(Key.ShiftLeft) { pressKey(Key.Z) }
+            }
         }
 
         assertEquals(listOf("start", "end", "undo", "start", "end", "undo", "undo"), calls)
