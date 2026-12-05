@@ -80,12 +80,8 @@ class YtDlpVodFetcher(
         val infoCode = runner.stream(MediaProbe.infoCommand(tools.ffprobe, file.toString())) { info += it }
         val media = MediaProbe.parseInfo(info.joinToString("\n"))
         if (infoCode != 0 || media == null) return UNREADABLE
-        val keyframes = mutableListOf<Long>()
-        val keyframesCode = runner.stream(MediaProbe.keyframesCommand(tools.ffprobe, file.toString())) { line ->
-            MediaProbe.keyframeMicros(line)?.let { keyframes += it }
-        }
-        if (keyframesCode != 0 || keyframes.isEmpty()) return UNREADABLE
-        KeyframeCache.write(project, vodId, keyframes.sorted())
+        val keyframes = KeyframeCache.probe(tools.ffprobe, file, runner) ?: return UNREADABLE
+        KeyframeCache.write(project, vodId, keyframes)
         return FetchResult.Done("$VODS/${file.name}", media)
     }
 
