@@ -68,8 +68,7 @@ fun TimeBar(
     val played = colors.primary.copy(alpha = 0.35f)
     val boundary = colors.onSurface
     val playhead = colors.primary
-    val block = colors.tertiary.copy(alpha = 0.55f)
-    val blockEdge = colors.tertiary
+    val block = colors.tertiary
     val pending = colors.secondary
     val total = timeline.totalMillis.toFloat()
     // The gesture handlers live as long as the timeline; they always call the newest callbacks.
@@ -149,19 +148,21 @@ fun TimeBar(
             drawRect(played, Offset.Zero, Size(position, size.height))
             val line = 3.dp.toPx()
             val thin = 2.dp.toPx()
-            // Each block's edges are exactly where the video will be cut.
+            // A solid band in the lower part, so blocks stand apart from the played part; the full-height edges
+            // are exactly where the video will be cut.
+            val band = size.height * 0.4f
             blocks.forEach {
                 val start = xOf(it.startMillis)
                 val end = xOf(it.endMillis)
-                drawRect(block, Offset(start, 0f), Size(end - start, size.height))
-                drawLine(blockEdge, Offset(start, 0f), Offset(start, size.height), thin)
-                drawLine(blockEdge, Offset(end, 0f), Offset(end, size.height), thin)
+                drawRect(block, Offset(start, band), Size(end - start, size.height - band))
+                drawLine(block, Offset(start, 0f), Offset(start, size.height), thin)
+                drawLine(block, Offset(end, 0f), Offset(end, size.height), thin)
             }
             timeline.boundaries.forEach { drawLine(boundary, Offset(xOf(it), 0f), Offset(xOf(it), size.height), line) }
             pendingStart?.let {
                 val x = xOf(it)
-                drawLine(pending, Offset(x, 0f), Offset(x, size.height), thin)
-                val flag = 8.dp.toPx()
+                drawLine(pending, Offset(x, 0f), Offset(x, size.height), line)
+                val flag = 12.dp.toPx()
                 drawPath(Path().apply { moveTo(x, 0f); lineTo(x + flag, flag / 2); lineTo(x, flag); close() }, pending)
             }
             // Kept fully on the bar at the very start and end.
