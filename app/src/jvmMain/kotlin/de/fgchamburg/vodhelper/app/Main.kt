@@ -15,6 +15,9 @@ import de.fgchamburg.vodhelper.core.BuildConfig
 import de.fgchamburg.vodhelper.core.accounts.Accounts
 import de.fgchamburg.vodhelper.core.accounts.KeyringSecretStore
 import de.fgchamburg.vodhelper.core.SystemClock
+import de.fgchamburg.vodhelper.core.download.DownloadTools
+import de.fgchamburg.vodhelper.core.download.FileStoreDiskSpace
+import de.fgchamburg.vodhelper.core.download.YtDlpVodFetcher
 import de.fgchamburg.vodhelper.core.http.JdkHttpClient
 import de.fgchamburg.vodhelper.core.project.FileProjectStore
 import de.fgchamburg.vodhelper.core.settings.AppDataDir
@@ -25,12 +28,14 @@ import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
 import de.fgchamburg.vodhelper.core.tools.GitHubYtDlpReleases
 import de.fgchamburg.vodhelper.core.tools.HostOs
 import de.fgchamburg.vodhelper.core.tools.SystemProcessRunner
+import de.fgchamburg.vodhelper.core.tools.ToolMessages
 import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
 import de.fgchamburg.vodhelper.core.twitch.TwitchVideos
 import de.fgchamburg.vodhelper.core.tools.VideoToolsChecker
 import de.fgchamburg.vodhelper.core.tools.VideoToolsLayout
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
+import de.fgchamburg.vodhelper.core.tools.YtDlpGate
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateStore
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdater
@@ -44,6 +49,16 @@ private val ytDlpUpdates = YtDlpUpdateStore(AppDataDir.current().resolve("tools"
 
 private fun checkTools(): VideoToolsReport =
     VideoToolsChecker(VideoToolsLayout.fromSystem()?.withPreferredYtDlp(ytDlpUpdates, BuildConfig.BUNDLED_YT_DLP_VERSION)).check()
+
+/** Asked at every download, so a yt-dlp updated from Settings is used. */
+private fun downloadTools(): DownloadTools? {
+    val layout = VideoToolsLayout.fromSystem()?.withPreferredYtDlp(ytDlpUpdates, BuildConfig.BUNDLED_YT_DLP_VERSION) ?: return null
+    return DownloadTools(
+        ytDlp = layout.executable(VideoTool.YT_DLP).toString(),
+        ffmpegDir = layout.executable(VideoTool.FFMPEG).parent.toString(),
+        ffprobe = layout.executable(VideoTool.FFPROBE).toString(),
+    )
+}
 
 // `make verify-package` checks what the installer ships, so it never looks at an updated copy.
 private fun checkBundledTools(): VideoToolsReport = VideoToolsChecker(VideoToolsLayout.fromSystem()).check()
@@ -66,6 +81,9 @@ fun main(args: Array<String>) {
     val settings = FileSettingsStore(AppDataDir.current())
     val projects = FileProjectStore()
     val saves = SaveQueue()
+    // Shared by downloads and "Check for update", so an update never replaces the yt-dlp a download runs.
+    val ytDlpGate = YtDlpGate()
+    val fetcher = YtDlpVodFetcher(tools = ::downloadTools, SystemProcessRunner(), ytDlpGate)
     // Quitting any way (window close, Cmd+Q, exitProcess) first lets queued saves finish.
     Runtime.getRuntime().addShutdownHook(Thread { saves.awaitIdle() })
     application {
@@ -75,7 +93,14 @@ fun main(args: Array<String>) {
             val updater = YtDlpUpdater(ytDlpUpdates, GitHubYtDlpReleases(), SystemProcessRunner(), os)
             suspend {
                 val inUse = (tools?.statuses?.get(VideoTool.YT_DLP) as? ToolStatus.Ready)?.version
-                val result = withContext(Dispatchers.IO) { updater.update(inUse) }
+                val result = withContext(Dispatchers.IO) {
+                    if (!ytDlpGate.tryStartUpdate()) return@withContext YtDlpUpdateResult.Failed(ToolMessages.UPDATE_WHILE_DOWNLOADING)
+                    try {
+                        updater.update(inUse)
+                    } finally {
+                        ytDlpGate.endUpdate()
+                    }
+                }
                 // Re-check so Settings (and every later step) sees the copy now in use.
                 if (result is YtDlpUpdateResult.Updated) tools = withContext(Dispatchers.IO) { checkTools() }
                 result
@@ -92,11 +117,14 @@ fun main(args: Array<String>) {
             AppRoot(
                 info, tools, accounts, settings, projects, SystemFolderPicker, saves, SystemBrowserOpener, updateYtDlp,
                 channelVideos = channelVideos, thumbnails = thumbnails,
-            ) {
-                // After a browser sign-in, come back from the browser.
-                window.toFront()
-                window.requestFocus()
-            }
+                bringToFront = {
+                    // After a browser sign-in, come back from the browser.
+                    window.toFront()
+                    window.requestFocus()
+                },
+                fetcher = fetcher,
+                diskSpace = FileStoreDiskSpace,
+            )
         }
     }
 }

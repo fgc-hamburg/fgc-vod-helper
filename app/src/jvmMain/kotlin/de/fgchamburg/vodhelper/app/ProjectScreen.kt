@@ -1,10 +1,12 @@
 package de.fgchamburg.vodhelper.app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import de.fgchamburg.vodhelper.core.download.DownloadAction
+import de.fgchamburg.vodhelper.core.download.DownloadMessages
+import de.fgchamburg.vodhelper.core.download.DownloadStatusView
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.ProjectMessages
 import de.fgchamburg.vodhelper.core.project.SaveState
@@ -36,6 +41,15 @@ fun ProjectScreen(
     vods: List<VodRow> = emptyList(),
     thumbnails: ThumbnailLoader = ThumbnailLoader.None,
     onPickVods: () -> Unit = {},
+    downloads: Map<String, DownloadStatusView> = emptyMap(),
+    onDownloadAction: (vodId: String, DownloadAction) -> Unit = { _, _ -> },
+    // Null hides "Download all".
+    onDownloadAll: (() -> Unit)? = null,
+    // E.g. a missing video tool; shown in the error colour.
+    downloadNotice: String? = null,
+    showCloseHint: Boolean = false,
+    diskWarning: String? = null,
+    onDiskWarningAnswer: (downloadAnyway: Boolean) -> Unit = {},
     eventSection: @Composable () -> Unit = {},
 ) {
     Column(
@@ -58,14 +72,26 @@ fun ProjectScreen(
             nameError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             Text(folder, style = MaterialTheme.typography.bodyMedium)
             Text(ProjectMessages.saveStatus(saveState), style = MaterialTheme.typography.bodyMedium)
-            VodsSection(vods, thumbnails, onPickVods)
+            VodsSection(vods, thumbnails, onPickVods, downloads, onDownloadAction, onDownloadAll, downloadNotice, showCloseHint)
             eventSection()
         }
+    }
+    diskWarning?.let {
+        DiskSpaceWarning(it, onDownloadAnyway = { onDiskWarningAnswer(true) }, onCancel = { onDiskWarningAnswer(false) })
     }
 }
 
 @Composable
-private fun VodsSection(vods: List<VodRow>, thumbnails: ThumbnailLoader, onPickVods: () -> Unit) {
+private fun VodsSection(
+    vods: List<VodRow>,
+    thumbnails: ThumbnailLoader,
+    onPickVods: () -> Unit,
+    downloads: Map<String, DownloadStatusView>,
+    onDownloadAction: (String, DownloadAction) -> Unit,
+    onDownloadAll: (() -> Unit)?,
+    downloadNotice: String?,
+    showCloseHint: Boolean,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(VodMessages.SECTION, style = MaterialTheme.typography.titleMedium)
         if (vods.isEmpty()) {
@@ -73,11 +99,26 @@ private fun VodsSection(vods: List<VodRow>, thumbnails: ThumbnailLoader, onPickV
             Button(onClick = onPickVods) { Text(VodMessages.PICK) }
         } else {
             vods.forEachIndexed { index, row ->
-                VodRowView(row, thumbnails, Modifier.fillMaxWidth().testTag("picked-${row.id}")) {
-                    Text("${index + 1}.", style = MaterialTheme.typography.titleSmall)
+                Column(Modifier.fillMaxWidth().testTag("picked-${row.id}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VodRowView(row, thumbnails, Modifier.fillMaxWidth()) {
+                        Box(Modifier.width(NUMBER_WIDTH)) { Text("${index + 1}.", style = MaterialTheme.typography.titleSmall) }
+                    }
+                    downloads[row.id]?.let { status ->
+                        DownloadStatusRow(
+                            status,
+                            onAction = { onDownloadAction(row.id, it) },
+                            // Lines up with the title: number, gap, thumbnail, gap.
+                            modifier = Modifier.padding(start = NUMBER_WIDTH + 12.dp + 160.dp + 12.dp).fillMaxWidth().testTag("download-${row.id}"),
+                        )
+                    }
                 }
             }
+            onDownloadAll?.let { Button(onClick = it) { Text(DownloadMessages.DOWNLOAD_ALL) } }
+            downloadNotice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+            if (showCloseHint) Text(DownloadMessages.CLOSE_HINT, style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onClick = onPickVods) { Text(VodMessages.CHANGE) }
         }
     }
 }
+
+private val NUMBER_WIDTH = 24.dp

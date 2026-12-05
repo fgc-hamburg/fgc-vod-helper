@@ -22,6 +22,8 @@ object ToolMessages {
     const val CHECK_FOR_UPDATE = "Check for update"
     const val WHY_UPDATE = "Downloads from Twitch stopped working? A newer yt-dlp usually fixes it."
     const val CHECKING_FOR_UPDATE = "Looking for a newer yt-dlp…"
+    /** A [YtDlpUpdateResult.Failed] reason, so no final period. */
+    const val UPDATE_WHILE_DOWNLOADING = "VODs are downloading. Pause them or wait until they finish, then try again"
     const val OUTDATED_HINT =
         "This usually means yt-dlp is out of date. Open Settings and click \"$CHECK_FOR_UPDATE\", then try again."
 

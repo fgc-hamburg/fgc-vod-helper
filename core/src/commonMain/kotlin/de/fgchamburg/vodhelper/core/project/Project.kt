@@ -3,7 +3,7 @@ package de.fgchamburg.vodhelper.core.project
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-const val PROJECT_SCHEMA_VERSION = 2
+const val PROJECT_SCHEMA_VERSION = 3
 
 /** Everything kept in a project's project.json. Property order is the order written to the file. */
 @Serializable
@@ -31,16 +31,30 @@ data class Vod(
     /** Relative to the project folder, "/" separators. */
     val localFile: String? = null,
     val download: DownloadState = DownloadState.NOT_STARTED,
+    /** Read from the downloaded file by ffprobe; null until the download is done. Added in schema 3. */
+    val media: MediaInfo? = null,
 )
 
+/** [DOWNLOADING]: the user wants it downloaded and it isn't finished (running, waiting its turn, or interrupted by a closed app). */
 @Serializable
 enum class DownloadState {
     @SerialName("not-started") NOT_STARTED,
     @SerialName("downloading") DOWNLOADING,
+    @SerialName("paused") PAUSED,
     @SerialName("done") DONE,
     @SerialName("failed") FAILED,
     @SerialName("expired") EXPIRED,
 }
+
+@Serializable
+data class MediaInfo(val durationMillis: Long, val video: VideoSettings? = null, val audio: AudioSettings? = null)
+
+/** [frameRate] exactly as ffprobe gives it, e.g. "60/1" or "30000/1001". */
+@Serializable
+data class VideoSettings(val codec: String, val width: Int, val height: Int, val frameRate: String, val pixelFormat: String)
+
+@Serializable
+data class AudioSettings(val codec: String, val sampleRate: Int, val channels: Int)
 
 @Serializable
 data class StartggEvent(val url: String, val name: String, val sets: List<StartggSet> = emptyList())
