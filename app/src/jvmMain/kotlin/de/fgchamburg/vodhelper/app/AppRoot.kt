@@ -139,7 +139,7 @@ fun AppRoot(
         queue = fetcher?.let {
             DownloadQueue(
                 scope, folder, it,
-                project = { project ?: opened },
+                project = { project.takeIf { session === open } ?: opened },
                 change = { change ->
                     // A download's answer for a project that was closed meanwhile isn't saved.
                     if (session === open) {
@@ -440,7 +440,7 @@ fun AppRoot(
                         rowOf = { vod, onTwitch -> labels.row(vod, retentionDays, clock.nowEpochSeconds(), onTwitch) },
                         thumbnails = thumbnails,
                         onSave = { chosen ->
-                            project = VodSelection.save(current, chosen)
+                            project = project?.let { VodSelection.save(it, chosen) }
                             saveChange(open) { VodSelection.save(it, chosen) }
                             // A removed VOD's download stops.
                             queue?.sync()
