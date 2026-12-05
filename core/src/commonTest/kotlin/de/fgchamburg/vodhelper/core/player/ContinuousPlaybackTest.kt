@@ -61,8 +61,8 @@ class ContinuousPlaybackTest {
     @Test
     fun `seek into an ended vod reopens it`() {
         playingAt(9_900)
-        player.ended = true
         playback.pause()
+        player.ended = true
         player.calls.clear()
         playback.seekTo(5_000)
         assertEquals(listOf("open /p/vods/a.mp4 5000 paused"), player.calls)
@@ -181,8 +181,8 @@ class ContinuousPlaybackTest {
     @Test
     fun `play after the open vod ended reopens it at the position`() {
         playingAt(9_000)
-        player.ended = true
         playback.pause()
+        player.ended = true
         player.calls.clear()
         playback.play()
         assertEquals(listOf("open /p/vods/a.mp4 9000 play"), player.calls)
@@ -199,11 +199,12 @@ class ContinuousPlaybackTest {
         playback.tick()
         player.timeMillis = 1_020
         playback.togglePlay()
-        assertEquals(PlaybackState(1_020, false), playback.state)
+        // Paused on the start of the frame on screen (60 fps: frame 61 starts at 1_016.67), shown again by a seek.
+        assertEquals(PlaybackState(1_017, false), playback.state)
         playback.pause()
         playback.play()
         playback.play()
-        assertEquals(listOf("play", "pause", "play"), player.calls)
+        assertEquals(listOf("play", "pause", "seek 1017", "play"), player.calls)
     }
 
     @Test
@@ -245,15 +246,15 @@ class ContinuousPlaybackTest {
         playingAt(1_000)
         player.timeMillis = 1_016
         playback.nextFrame()
-        // 60 fps: frame 61 starts at 1_016.67, so it's on screen at 1_016; frame 62 starts at 1_033.33.
-        assertEquals(listOf("pause", "seek 1033"), player.calls)
-        assertEquals(PlaybackState(1_033, false), playback.state)
+        // 60 fps: frame 61 starts at 1_016.67, so frame 60 is on screen at 1_016; the step shows frame 61 from 1_017.
+        assertEquals(listOf("pause", "seek 1017"), player.calls)
+        assertEquals(PlaybackState(1_017, false), playback.state)
     }
 
     @Test
     fun `previousFrame steps back inside a vod`() {
         playback.start()
-        playback.seekTo(10_033)
+        playback.seekTo(10_034)
         player.calls.clear()
         playback.previousFrame()
         assertEquals(listOf("seek 0"), player.calls)
@@ -266,7 +267,7 @@ class ContinuousPlaybackTest {
         playback.seekTo(10_000)
         player.calls.clear()
         playback.previousFrame()
-        assertEquals(listOf("open /p/vods/a.mp4 9983 paused"), player.calls)
-        assertEquals(PlaybackState(9_983, false), playback.state)
+        assertEquals(listOf("open /p/vods/a.mp4 9984 paused"), player.calls)
+        assertEquals(PlaybackState(9_984, false), playback.state)
     }
 }
