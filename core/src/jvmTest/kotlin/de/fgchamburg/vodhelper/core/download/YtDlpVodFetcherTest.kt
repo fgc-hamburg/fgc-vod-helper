@@ -265,6 +265,19 @@ class YtDlpVodFetcherTest {
     }
 
     @Test
+    fun `discard deletes what it can and doesn't throw`() {
+        val vods = project.resolve("vods").createDirectories()
+        vods.resolve("2301.mp4.part").writeText("12345")
+        // A non-empty folder where the keyframe cache should be: deleting it fails, like a file in use on Windows.
+        KeyframeCache.file(project, "2301").createDirectories().resolve("inside").writeText("x")
+
+        fetcher().discard(folder, "2301")
+
+        assertEquals(emptyList(), vods.listDirectoryEntries())
+        assertTrue(KeyframeCache.file(project, "2301").exists())
+    }
+
+    @Test
     fun `discard with nothing downloaded`() {
         fetcher().discard(folder, "2301")
     }

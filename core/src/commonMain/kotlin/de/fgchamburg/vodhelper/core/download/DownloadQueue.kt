@@ -102,7 +102,8 @@ class DownloadQueue(
         val running = stopIfRunning(id)
         scope.launch {
             running?.join()
-            withContext(ioDispatcher) { fetcher.discard(folder, id) }
+            // Files left behind are harmless; the VOD is "not downloaded" either way.
+            withContext(ioDispatcher) { runCatching { fetcher.discard(folder, id) } }
         }
     }
 

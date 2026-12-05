@@ -89,16 +89,17 @@ class YtDlpVodFetcher(
         return FetchResult.Done("$VODS/${file.name}", media)
     }
 
-    /** The finished file and yt-dlp's partial files (`<id>.mp4.part`, `.part.ytdl`, `.part-Frag*`, `<id>.temp.mp4`). */
+    /**
+     * The finished file and yt-dlp's partial files (`<id>.mp4.part`, `.part.ytdl`, `.part-Frag*`, `<id>.temp.mp4`).
+     * Best effort: a file that can't be deleted (e.g. still in use on Windows) is left behind, the others still go.
+     */
     override fun discard(folder: String, vodId: String) {
         val project = Path.of(folder)
         val vodsDir = project.resolve(VODS)
-        if (Files.isDirectory(vodsDir)) {
-            vodsDir.listDirectoryEntries()
-                .filter { it.name.startsWith("$vodId.") && it.isRegularFile() }
-                .forEach(Files::deleteIfExists)
-        }
-        Files.deleteIfExists(KeyframeCache.file(project, vodId))
+        val vodFiles = runCatching {
+            if (Files.isDirectory(vodsDir)) vodsDir.listDirectoryEntries().filter { it.name.startsWith("$vodId.") && it.isRegularFile() } else emptyList()
+        }.getOrDefault(emptyList())
+        (vodFiles + listOf(KeyframeCache.file(project, vodId))).forEach { runCatching { Files.deleteIfExists(it) } }
     }
 
     override fun partialBytes(folder: String, vodId: String): Long {

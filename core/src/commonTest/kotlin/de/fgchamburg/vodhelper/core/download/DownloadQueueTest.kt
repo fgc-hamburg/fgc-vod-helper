@@ -75,8 +75,12 @@ class DownloadQueueTest {
             }
         }
 
+        /** Thrown by [discard] after recording it, like a file that is still in use on Windows. */
+        var discardError: Exception? = null
+
         override fun discard(folder: String, vodId: String) {
             events += "discard $vodId"
+            discardError?.let { throw it }
         }
 
         override fun partialBytes(folder: String, vodId: String) = 0L
@@ -213,6 +217,16 @@ class DownloadQueueTest {
         assertNull(h.vod("a").media)
         assertEquals(NOT_STARTED, h.state("b"))
         assertEquals(listOf("discard a", "discard b"), h.fetcher.events)
+    }
+
+    @Test
+    fun `cancel still clears the vod when its files can't be deleted`() = runTest {
+        val h = Harness(this, vod("a", PAUSED))
+        h.fetcher.discardError = IllegalStateException("file in use")
+        h.queue.cancel("a")
+        runCurrent()
+        assertEquals(listOf("discard a"), h.fetcher.events)
+        assertEquals(NOT_STARTED, h.state("a"))
     }
 
     @Test
