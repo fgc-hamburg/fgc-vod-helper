@@ -4,6 +4,7 @@ package de.fgchamburg.vodhelper.core.player
 object PlayerMessages {
     const val OPEN_EDITOR = "Open editor"
     const val NOT_ALL_DOWNLOADED = "The editor opens once every VOD is downloaded."
+    const val TOOLS_CHECKING = "Checking the video tools… try again in a moment."
     const val BACK = "Back to project"
     const val PLAY = "Play"
     const val PAUSE = "Pause"
