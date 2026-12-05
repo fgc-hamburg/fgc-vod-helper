@@ -30,11 +30,18 @@ import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.accounts.Accounts
 import de.fgchamburg.vodhelper.core.accounts.InMemorySecretStore
 import de.fgchamburg.vodhelper.core.accounts.SecretStore
+import de.fgchamburg.vodhelper.core.download.DiskSpace
+import de.fgchamburg.vodhelper.core.download.DownloadMessages
+import de.fgchamburg.vodhelper.core.download.DownloadProgress
+import de.fgchamburg.vodhelper.core.download.FetchResult
+import de.fgchamburg.vodhelper.core.download.VodFetcher
 import de.fgchamburg.vodhelper.core.http.FakeHttpClient
 import de.fgchamburg.vodhelper.core.http.HttpResponse
 import de.fgchamburg.vodhelper.core.http.NetworkException
 import de.fgchamburg.vodhelper.core.project.InMemoryProjectStore
+import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.Match
+import de.fgchamburg.vodhelper.core.project.MediaInfo
 import de.fgchamburg.vodhelper.core.project.MatchDetails
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.StartggEvent
@@ -58,7 +65,12 @@ import java.net.http.HttpResponse.BodyHandlers
 import kotlin.concurrent.thread
 import de.fgchamburg.vodhelper.core.twitch.VideoListResult
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import de.fgchamburg.vodhelper.core.tools.ToolMessages
 import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
@@ -727,5 +739,163 @@ class AppRootTest {
         openRecent("Weekly")
 
         onNodeWithTag("picked-1").assert(hasAnyDescendant(hasText("About 58 days left on Twitch")))
+    }
+
+    /** Answers with [results] (Done by default); a VOD in [held] keeps "downloading" until its gate completes. */
+    private class FakeFetcher : VodFetcher {
+        val results = ConcurrentHashMap<String, FetchResult>()
+        val held = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+        val fetched = CopyOnWriteArrayList<String>()
+        val stopped = CopyOnWriteArrayList<String>()
+        val discarded = CopyOnWriteArrayList<String>()
+
+        override suspend fun fetch(folder: String, vod: Vod, onProgress: (DownloadProgress) -> Unit, onChecking: () -> Unit): FetchResult {
+            fetched += vod.id
+            try {
+                held[vod.id]?.await()
+            } catch (e: CancellationException) {
+                stopped += vod.id
+                throw e
+            }
+            return results[vod.id] ?: FetchResult.Done("vods/${vod.id}.mp4", MediaInfo(5_000))
+        }
+
+        override fun discard(folder: String, vodId: String) {
+            discarded += vodId
+        }
+
+        override fun partialBytes(folder: String, vodId: String): Long = 0
+    }
+
+    private val fetcher = FakeFetcher()
+    private val readyTools = VideoToolsReport(VideoTool.entries.associateWith { ToolStatus.Ready("1") })
+
+    private fun ComposeUiTest.openForDownloads(
+        project: Project,
+        tools: VideoToolsReport = readyTools,
+        disk: DiskSpace = DiskSpace { Long.MAX_VALUE },
+    ) {
+        readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
+        projects.projects["/p/Weekly"] = project
+        setContent {
+            AppRoot(
+                info, tools, accounts, settings, projects, picker, saves, browser,
+                channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
+                fetcher = fetcher, diskSpace = disk,
+            )
+        }
+        waitForStatuses()
+        openRecent("Weekly")
+    }
+
+    private fun stored(id: String) = projects.projects["/p/Weekly"]?.vods?.firstOrNull { it.id == id }
+
+    private fun rowButton(id: String, label: String) = hasText(label) and hasAnyAncestor(hasTestTag("download-$id"))
+
+    @Test
+    fun `download all downloads every vod and saves the result`() = runComposeUiTest {
+        openForDownloads(Project(name = "Weekly", vods = listOf(v1, v3)))
+
+        onNodeWithText(DownloadMessages.DOWNLOAD_ALL).performClick()
+
+        waitUntil(timeoutMillis = 5_000) { stored("1")?.download == DownloadState.DONE && stored("3")?.download == DownloadState.DONE }
+        assertEquals(listOf("1", "3"), fetcher.fetched)
+        assertEquals(v1.copy(download = DownloadState.DONE, localFile = "vods/1.mp4", media = MediaInfo(5_000), lengthMillis = 5_000), stored("1"))
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(DownloadMessages.downloaded(MediaInfo(5_000))).fetchSemanticsNodes().size == 2 }
+        onAllNodesWithText(DownloadMessages.DOWNLOAD_ALL).assertCountEquals(0)
+    }
+
+    @Test
+    fun `pause, resume and cancel a download`() = runComposeUiTest {
+        fetcher.held["1"] = CompletableDeferred()
+        openForDownloads(Project(name = "Weekly", vods = listOf(v1)))
+
+        onNode(rowButton("1", DownloadMessages.DOWNLOAD)).performClick()
+        waitUntil(timeoutMillis = 5_000) { fetcher.fetched.size == 1 && stored("1")?.download == DownloadState.DOWNLOADING }
+        onNodeWithText(DownloadMessages.CLOSE_HINT).assertExists()
+
+        onNode(rowButton("1", DownloadMessages.PAUSE)).performClick()
+        waitUntil(timeoutMillis = 5_000) { stored("1")?.download == DownloadState.PAUSED }
+        waitForText(DownloadMessages.PAUSED)
+        assertEquals(listOf("1"), fetcher.stopped)
+
+        onNode(rowButton("1", DownloadMessages.RESUME)).performClick()
+        waitUntil(timeoutMillis = 5_000) { fetcher.fetched.size == 2 && stored("1")?.download == DownloadState.DOWNLOADING }
+
+        onNode(rowButton("1", DownloadMessages.CANCEL)).performClick()
+        waitUntil(timeoutMillis = 5_000) { stored("1")?.download == DownloadState.NOT_STARTED && fetcher.discarded == listOf("1") }
+        assertEquals(listOf("1", "1"), fetcher.stopped)
+        waitForText(DownloadMessages.NOT_DOWNLOADED)
+    }
+
+    @Test
+    fun `not enough disk space warns before downloading`() = runComposeUiTest {
+        openForDownloads(Project(name = "Weekly", vods = listOf(v1)), disk = DiskSpace { 1 })
+
+        onNode(rowButton("1", DownloadMessages.DOWNLOAD)).performClick()
+        waitForText(DownloadMessages.DISK_TITLE)
+        // One hour, plus room for the finished copy.
+        onNodeWithText(
+            "These downloads need about 6.0 GB, but only 0.0 GB is free on this disk. Free up space or download fewer VODs.",
+        ).assertExists()
+        onNodeWithText(DownloadMessages.DISK_CANCEL).performClick()
+        onAllNodesWithText(DownloadMessages.DISK_TITLE).assertCountEquals(0)
+        saves.awaitIdle()
+        assertEquals(DownloadState.NOT_STARTED, stored("1")?.download)
+        assertTrue(fetcher.fetched.isEmpty())
+
+        onNode(rowButton("1", DownloadMessages.DOWNLOAD)).performClick()
+        waitForText(DownloadMessages.DISK_TITLE)
+        onNodeWithText(DownloadMessages.DISK_ANYWAY).performClick()
+        waitUntil(timeoutMillis = 5_000) { stored("1")?.download == DownloadState.DONE }
+        assertEquals(listOf("1"), fetcher.fetched)
+    }
+
+    @Test
+    fun `reopening a project continues its unfinished downloads`() = runComposeUiTest {
+        openForDownloads(Project(name = "Weekly", vods = listOf(v1.copy(download = DownloadState.DOWNLOADING))), disk = DiskSpace { 1 })
+
+        waitUntil(timeoutMillis = 5_000) { stored("1")?.download == DownloadState.DONE }
+        assertEquals(listOf("1"), fetcher.fetched)
+        onAllNodesWithText(DownloadMessages.DISK_TITLE).assertCountEquals(0)
+    }
+
+    @Test
+    fun `closing the project stops its downloads`() = runComposeUiTest {
+        fetcher.held["1"] = CompletableDeferred()
+        openForDownloads(Project(name = "Weekly", vods = listOf(v1.copy(download = DownloadState.DOWNLOADING))))
+        waitUntil(timeoutMillis = 5_000) { fetcher.fetched.isNotEmpty() }
+
+        onNodeWithText("Close project").performClick()
+
+        waitUntil(timeoutMillis = 5_000) { fetcher.stopped == listOf("1") }
+        saves.awaitIdle()
+        assertEquals(DownloadState.DOWNLOADING, stored("1")?.download)
+        assertTrue(fetcher.discarded.isEmpty())
+    }
+
+    @Test
+    fun `a missing download tool says so`() = runComposeUiTest {
+        val noYtDlp = VideoToolsReport(readyTools.statuses + (VideoTool.YT_DLP to ToolStatus.Missing("/tools/yt-dlp")))
+        openForDownloads(Project(name = "Weekly", vods = listOf(v1)), tools = noYtDlp)
+
+        onNode(rowButton("1", DownloadMessages.DOWNLOAD)).performClick()
+
+        waitForText(ToolMessages.stepBlocked(VideoTool.YT_DLP, ToolStatus.Missing("/tools/yt-dlp")))
+        saves.awaitIdle()
+        assertTrue(fetcher.fetched.isEmpty())
+        assertEquals(DownloadState.NOT_STARTED, stored("1")?.download)
+    }
+
+    @Test
+    fun `an expired vod says so`() = runComposeUiTest {
+        fetcher.results["1"] = FetchResult.Unavailable
+        openForDownloads(Project(name = "Weekly", vods = listOf(v1)))
+
+        onNode(rowButton("1", DownloadMessages.DOWNLOAD)).performClick()
+
+        waitUntil(timeoutMillis = 5_000) { stored("1")?.download == DownloadState.EXPIRED }
+        waitForText(DownloadMessages.EXPIRED)
+        onNode(rowButton("1", DownloadMessages.TRY_AGAIN)).assertExists()
     }
 }

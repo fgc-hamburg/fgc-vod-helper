@@ -2,6 +2,7 @@ package de.fgchamburg.vodhelper.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,7 +16,16 @@ import de.fgchamburg.vodhelper.core.accounts.AccountAction
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.accounts.Accounts
+import de.fgchamburg.vodhelper.core.download.DiskCheck
+import de.fgchamburg.vodhelper.core.download.DiskEstimate
+import de.fgchamburg.vodhelper.core.download.DiskSpace
+import de.fgchamburg.vodhelper.core.download.DownloadAction
+import de.fgchamburg.vodhelper.core.download.DownloadMessages
+import de.fgchamburg.vodhelper.core.download.DownloadQueue
+import de.fgchamburg.vodhelper.core.download.DownloadStatus
+import de.fgchamburg.vodhelper.core.download.VodFetcher
 import de.fgchamburg.vodhelper.core.project.CreateResult
+import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.LoadResult
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.ProjectMessages
@@ -30,6 +40,8 @@ import de.fgchamburg.vodhelper.core.settings.update
 import de.fgchamburg.vodhelper.core.startgg.EventLoad
 import de.fgchamburg.vodhelper.core.startgg.StartggAccount
 import de.fgchamburg.vodhelper.core.startgg.StartggMessages
+import de.fgchamburg.vodhelper.core.tools.VideoTool
+import de.fgchamburg.vodhelper.core.tools.VideoToolUnavailableException
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
@@ -38,6 +50,7 @@ import de.fgchamburg.vodhelper.core.vods.VodLabels
 import de.fgchamburg.vodhelper.core.vods.VodSelection
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,6 +79,9 @@ fun AppRoot(
     clock: Clock = SystemClock,
     zone: ZoneId = ZoneId.systemDefault(),
     bringToFront: () -> Unit = {},
+    // Null where VODs can't be downloaded (tests that don't need it); hides the download rows.
+    fetcher: VodFetcher? = null,
+    diskSpace: DiskSpace = DiskSpace { Long.MAX_VALUE },
 ) {
     val initialSettings = remember { settings.load() }
     var screen by remember { mutableStateOf(if (initialSettings.setupDone) Screen.HOME else Screen.SETUP) }
@@ -89,6 +105,10 @@ fun AppRoot(
     var eventLink by remember { mutableStateOf("") }
     var eventLoading by remember { mutableStateOf(false) }
     var eventError by remember { mutableStateOf<String?>(null) }
+    var queue by remember { mutableStateOf<DownloadQueue?>(null) }
+    var downloadNotice by remember { mutableStateOf<String?>(null) }
+    var pendingDownload by remember { mutableStateOf<List<String>?>(null) }
+    var diskWarning by remember { mutableStateOf<String?>(null) }
     val startgg = accounts.filterIsInstance<StartggAccount>().firstOrNull()
     val scope = rememberCoroutineScope()
 
@@ -112,14 +132,78 @@ fun AppRoot(
     }
 
     fun startSession(folder: String, opened: Project) {
-        session = ProjectSession(projects, folder, opened)
+        val open = ProjectSession(projects, folder, opened)
+        queue?.stop()
+        session = open
         project = opened
+        queue = fetcher?.let {
+            DownloadQueue(
+                scope, folder, it,
+                project = { project ?: opened },
+                change = { change ->
+                    // A download's answer for a project that was closed meanwhile isn't saved.
+                    if (session === open) {
+                        project = project?.let(change)
+                        saveChange(open, change)
+                    }
+                },
+            )
+        }
+        downloadNotice = null
+        pendingDownload = null
+        diskWarning = null
         saveState = SaveState.Saved
         nameError = null
         eventLink = opened.startggEvent?.url ?: ""
         eventLoading = false
         eventError = null
         screen = Screen.PROJECT
+    }
+
+    // Starts downloading [ids] once the video tools are ready and, if the disk looks too small, the user agreed.
+    fun startDownloads(ids: List<String>) {
+        val q = queue ?: return
+        val f = fetcher ?: return
+        val report = tools
+        if (report == null) {
+            downloadNotice = DownloadMessages.TOOLS_CHECKING
+            return
+        }
+        toolProblem(report)?.let {
+            downloadNotice = it
+            return
+        }
+        downloadNotice = null
+        val vods = project?.vods.orEmpty().filter { it.download == DownloadState.DOWNLOADING || it.id in ids }
+        scope.launch {
+            val check = withContext(Dispatchers.IO) {
+                // If the free space can't be read, the download itself will say what's wrong.
+                runCatching {
+                    val needed = DiskEstimate.needed(vods) { id -> f.partialBytes(q.folder, id) }
+                    DiskEstimate.check(needed, diskSpace.freeBytes(q.folder))
+                }.getOrDefault(DiskCheck.Enough)
+            }
+            if (queue !== q) return@launch
+            when (check) {
+                DiskCheck.Enough -> q.download(ids)
+                is DiskCheck.NotEnough -> {
+                    pendingDownload = ids
+                    diskWarning = DownloadMessages.diskWarning(check)
+                }
+            }
+        }
+    }
+
+    // A project opened with unfinished downloads continues them once the tools are known to be there.
+    LaunchedEffect(queue, tools) {
+        val q = queue ?: return@LaunchedEffect
+        val report = tools ?: return@LaunchedEffect
+        val problem = toolProblem(report)
+        if (problem == null) {
+            q.resumePending()
+        } else if (project?.vods.orEmpty().any { it.download == DownloadState.DOWNLOADING }) {
+            downloadNotice = problem
+        }
     }
 
     // Keychain reads can block, so they stay off the UI thread. The stored status shows first;
@@ -138,6 +222,9 @@ fun AppRoot(
             }
         }
     }
+
+    val liveFlow = remember(queue) { queue?.live ?: MutableStateFlow(emptyMap()) }
+    val live by liveFlow.collectAsState()
 
     AppTheme {
         when (screen) {
@@ -266,6 +353,11 @@ fun AppRoot(
                             }
                         },
                         onClose = {
+                            queue?.stop()
+                            queue = null
+                            downloadNotice = null
+                            pendingDownload = null
+                            diskWarning = null
                             session = null
                             project = null
                             screen = Screen.HOME
@@ -315,6 +407,26 @@ fun AppRoot(
                         vods = current.vods.map { labels.row(it, retentionDays, clock.nowEpochSeconds()) },
                         thumbnails = thumbnails,
                         onPickVods = { screen = Screen.PICK_VODS },
+                        downloads = if (queue == null) emptyMap() else current.vods.associate { it.id to DownloadStatus.of(it, live[it.id]) },
+                        onDownloadAction = { id, action ->
+                            when (action) {
+                                DownloadAction.DOWNLOAD, DownloadAction.RESUME, DownloadAction.TRY_AGAIN -> startDownloads(listOf(id))
+                                DownloadAction.PAUSE -> queue?.pause(id)
+                                DownloadAction.CANCEL -> queue?.cancel(id)
+                            }
+                        },
+                        onDownloadAll = current.vods.filter(DownloadStatus::startable).map { it.id }
+                            .takeIf { queue != null && it.isNotEmpty() }
+                            ?.let { ids -> { startDownloads(ids) } },
+                        downloadNotice = downloadNotice,
+                        showCloseHint = queue != null && current.vods.any { it.download == DownloadState.DOWNLOADING },
+                        diskWarning = diskWarning,
+                        onDiskWarningAnswer = { downloadAnyway ->
+                            val ids = pendingDownload
+                            pendingDownload = null
+                            diskWarning = null
+                            if (downloadAnyway && ids != null) queue?.download(ids)
+                        },
                     )
                 }
             }
@@ -330,6 +442,8 @@ fun AppRoot(
                         onSave = { chosen ->
                             project = VodSelection.save(current, chosen)
                             saveChange(open) { VodSelection.save(it, chosen) }
+                            // A removed VOD's download stops.
+                            queue?.sync()
                             screen = Screen.PROJECT
                         },
                         onCancel = { screen = Screen.PROJECT },
@@ -345,3 +459,15 @@ fun AppRoot(
         }
     }
 }
+
+/** The tools a download runs: yt-dlp, the ffmpeg it uses to finish the file, and ffprobe to read it. */
+private val DOWNLOAD_TOOLS = listOf(VideoTool.YT_DLP, VideoTool.FFMPEG, VideoTool.FFPROBE)
+
+/** Why downloads can't run with [report]'s tools, or null when they can. */
+private fun toolProblem(report: VideoToolsReport): String? =
+    try {
+        DOWNLOAD_TOOLS.forEach { report.require(it) }
+        null
+    } catch (e: VideoToolUnavailableException) {
+        e.message
+    }
