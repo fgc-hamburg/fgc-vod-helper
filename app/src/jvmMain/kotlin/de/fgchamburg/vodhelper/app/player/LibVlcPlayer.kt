@@ -72,8 +72,10 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
     }
 
     /**
-     * libVLC ignores `:start-time` together with `:start-paused`, so the file starts playing; once libVLC is
-     * playing, it pauses if asked and then jumps to [offsetMillis]. Blocks the calling (playback) thread for that.
+     * libVLC ignores `:start-time` together with `:start-paused`, so the file starts playing and jumps to
+     * [offsetMillis] while playing. To open paused, it waits for a picture from there, pauses, and jumps to
+     * [offsetMillis] once more: jumping only after pausing can leave the file's first picture on screen.
+     * Blocks the calling (playback) thread for that; sound stays off until the picture is in place.
      */
     override fun open(file: String, offsetMillis: Long, play: Boolean) {
         vlc.libvlc_media_player_stop(player)
@@ -83,16 +85,31 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         } finally {
             vlc.libvlc_media_release(media)
         }
+        if (!play) vlc.libvlc_audio_set_mute(player, 1)
         vlc.libvlc_media_player_play(player)
+        waitForState(STATE_PLAYING)
+        if (offsetMillis > 0) vlc.libvlc_media_player_set_time(player, offsetMillis)
+        if (!play) {
+            val shown = frameCount
+            waitUntil { frameCount > shown && (timeMillis ?: 0) >= offsetMillis - 100 }
+            vlc.libvlc_media_player_set_pause(player, 1)
+            waitForState(STATE_PAUSED)
+            vlc.libvlc_media_player_set_time(player, offsetMillis)
+            vlc.libvlc_audio_set_mute(player, 0)
+        }
+    }
+
+    /** Waits (at most [OPEN_TIMEOUT_NANOS]) until libVLC is in [state], has ended or failed. */
+    private fun waitForState(state: Int) = waitUntil {
+        vlc.libvlc_media_player_get_state(player).let { it == state || it == LibVlc.STATE_ENDED || it == LibVlc.STATE_ERROR }
+    }
+
+    private fun waitUntil(done: () -> Boolean) {
         val deadline = System.nanoTime() + OPEN_TIMEOUT_NANOS
-        while (vlc.libvlc_media_player_get_state(player) !in setOf(STATE_PLAYING, LibVlc.STATE_ENDED, LibVlc.STATE_ERROR)) {
-            if (System.nanoTime() > deadline) break
+        while (!done()) {
+            if (System.nanoTime() > deadline) return
             Thread.sleep(5)
         }
-        // Pause first, then jump: a jump while paused shows exactly that frame. Pausing right after a jump
-        // would keep showing the file's first frame.
-        if (!play) vlc.libvlc_media_player_set_pause(player, 1)
-        if (offsetMillis > 0 || !play) vlc.libvlc_media_player_set_time(player, offsetMillis)
     }
 
     override fun play() = vlc.libvlc_media_player_set_pause(player, 0)
@@ -115,6 +132,7 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
 
     companion object {
         private const val STATE_PLAYING = 3
+        private const val STATE_PAUSED = 4
         private const val OPEN_TIMEOUT_NANOS = 3_000_000_000L
 
         /** Fixed engine settings, so playback is the same on every machine (no user VLC settings). */

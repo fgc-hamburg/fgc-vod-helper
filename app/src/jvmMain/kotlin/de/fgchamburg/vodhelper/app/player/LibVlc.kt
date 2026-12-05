@@ -32,6 +32,7 @@ interface LibVlc : Library {
     fun libvlc_media_player_get_time(player: Pointer): Long
     fun libvlc_media_player_set_time(player: Pointer, millis: Long)
     fun libvlc_media_player_get_state(player: Pointer): Int
+    fun libvlc_audio_set_mute(player: Pointer, mute: Int)
 
     fun libvlc_video_set_callbacks(player: Pointer, lock: LockCallback, unlock: UnlockCallback?, display: DisplayCallback?, opaque: Pointer?)
     fun libvlc_video_set_format_callbacks(player: Pointer, setup: FormatCallback, cleanup: CleanupCallback?)
