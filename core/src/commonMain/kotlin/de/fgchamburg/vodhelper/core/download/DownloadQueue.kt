@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -48,7 +49,8 @@ interface VodFetcher {
 /**
  * Downloads an open project's VODs one at a time, in project order. Call every method from the UI thread
  * ([scope] runs there); [project] reads the current project and [change] applies and saves a change to it.
- * [ioDispatcher] runs [VodFetcher.discard].
+ * [ioDispatcher] runs [VodFetcher.discard]. Downloads start only once [after] has ended: the [stop] of the queue
+ * this one replaces, so two yt-dlp never write the same file.
  */
 class DownloadQueue(
     private val scope: CoroutineScope,
@@ -58,6 +60,7 @@ class DownloadQueue(
     private val change: ((Project) -> Project) -> Unit,
     private val retryDelay: Duration = 30.seconds,
     private val autoRetries: Int = 3,
+    private val after: Job? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val liveState = MutableStateFlow<Map<String, LiveDownload>>(emptyMap())
@@ -129,17 +132,24 @@ class DownloadQueue(
         if (vod(id)?.download != DownloadState.DOWNLOADING) job.cancel()
     }
 
-    /** The project is closing: stops the running download and keeps every VOD's state, so it continues next time. */
-    fun stop() {
+    /**
+     * The project is closing: stops the running download and keeps every VOD's state, so it continues next time.
+     * Returns a job that ends once the download and pending deletions have really stopped (and [after] has ended),
+     * for the next queue's `after`.
+     */
+    fun stop(): Job {
+        val stopping = listOfNotNull(after, worker) + discards.values
         worker?.cancel()
         worker = null
         current = null
         liveState.value = emptyMap()
+        return scope.launch { stopping.joinAll() }
     }
 
     private fun startWorker() {
         if (busy) return
         worker = scope.launch {
+            after?.join()
             while (true) {
                 val next = project().vods.firstOrNull { it.download == DownloadState.DOWNLOADING } ?: break
                 val job = launch { downloadWithRetries(next.id) }

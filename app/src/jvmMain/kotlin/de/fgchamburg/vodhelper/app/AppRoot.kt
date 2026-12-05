@@ -50,6 +50,7 @@ import de.fgchamburg.vodhelper.core.vods.VodLabels
 import de.fgchamburg.vodhelper.core.vods.VodSelection
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
@@ -106,6 +107,8 @@ fun AppRoot(
     var eventLoading by remember { mutableStateOf(false) }
     var eventError by remember { mutableStateOf<String?>(null) }
     var queue by remember { mutableStateOf<DownloadQueue?>(null) }
+    // Ends once the last closed project's download has really stopped; the next queue waits for it.
+    var queueStopped by remember { mutableStateOf<Job?>(null) }
     var downloadNotice by remember { mutableStateOf<String?>(null) }
     var pendingDownload by remember { mutableStateOf<List<String>?>(null) }
     var diskWarning by remember { mutableStateOf<String?>(null) }
@@ -133,12 +136,13 @@ fun AppRoot(
 
     fun startSession(folder: String, opened: Project) {
         val open = ProjectSession(projects, folder, opened)
-        queue?.stop()
+        queue?.stop()?.let { queueStopped = it }
         session = open
         project = opened
         queue = fetcher?.let {
             DownloadQueue(
                 scope, folder, it,
+                after = queueStopped,
                 project = { project.takeIf { session === open } ?: opened },
                 change = { change ->
                     // A download's answer for a project that was closed meanwhile isn't saved.
@@ -353,7 +357,7 @@ fun AppRoot(
                             }
                         },
                         onClose = {
-                            queue?.stop()
+                            queue?.stop()?.let { queueStopped = it }
                             queue = null
                             downloadNotice = null
                             pendingDownload = null

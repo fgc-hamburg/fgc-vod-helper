@@ -382,6 +382,55 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun `a queue started after another stopped waits for its download to end`() = runTest {
+        val h = Harness(this, vod("a"))
+        h.queue.download(listOf("a"))
+        runCurrent()
+        val stopped = h.queue.stop()
+        // The same project opened again right away.
+        val reopened = DownloadQueue(
+            scope = backgroundScope,
+            folder = h.queue.folder,
+            fetcher = h.fetcher,
+            project = { h.project },
+            change = { f -> h.project = f(h.project) },
+            after = stopped,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        reopened.resumePending()
+        runCurrent()
+        assertEquals(listOf("fetch a"), h.fetcher.events)
+        letStop()
+        assertEquals(listOf("fetch a", "end a", "fetch a"), h.fetcher.events)
+    }
+
+    @Test
+    fun `a queue stopped while waiting still waits for the one before it`() = runTest {
+        val h = Harness(this, vod("a"))
+        h.queue.download(listOf("a"))
+        runCurrent()
+
+        fun next(after: kotlinx.coroutines.Job) = DownloadQueue(
+            scope = backgroundScope,
+            folder = h.queue.folder,
+            fetcher = h.fetcher,
+            project = { h.project },
+            change = { f -> h.project = f(h.project) },
+            after = after,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val second = next(h.queue.stop())
+        second.resumePending()
+        runCurrent()
+        val third = next(second.stop())
+        third.resumePending()
+        runCurrent()
+        assertEquals(listOf("fetch a"), h.fetcher.events)
+        letStop()
+        assertEquals(listOf("fetch a", "end a", "fetch a"), h.fetcher.events)
+    }
+
+    @Test
     fun `resume pending restarts unfinished downloads`() = runTest {
         val h = Harness(this, vod("a", DOWNLOADING), vod("b", PAUSED), vod("c", DOWNLOADING))
         h.queue.resumePending()
