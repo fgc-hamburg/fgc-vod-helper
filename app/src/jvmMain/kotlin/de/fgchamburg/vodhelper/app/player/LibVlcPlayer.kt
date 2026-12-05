@@ -1,0 +1,131 @@
+package de.fgchamburg.vodhelper.app.player
+
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.sun.jna.Memory
+import com.sun.jna.Pointer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
+
+/**
+ * A [VideoPlayer] on the bundled libVLC engine. libVLC decodes each frame into our memory ("RV32", which is
+ * BGRA on the little-endian machines we run on), and the frame is published to [frames] for Compose to draw.
+ * Nothing native is drawn into the window.
+ */
+class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList()) : VideoPlayer {
+    private val instance: Pointer =
+        vlc.libvlc_new(ARGS.size + extraArgs.size, (ARGS + extraArgs).toTypedArray())
+            ?: throw IllegalStateException(vlc.libvlc_errmsg() ?: "libVLC didn't start")
+    private val player: Pointer = vlc.libvlc_media_player_new(instance)
+        ?: throw IllegalStateException(vlc.libvlc_errmsg() ?: "libVLC couldn't create a player").also { vlc.libvlc_release(instance) }
+
+    private val _frames = MutableStateFlow<ImageBitmap?>(null)
+
+    /** The newest frame. Frames replaced before they were drawn are freed by the garbage collector. */
+    override val frames: StateFlow<ImageBitmap?> = _frames
+
+    /** How many times libVLC has shown a picture; while paused it shows the same one again now and then. */
+    @Volatile var frameCount: Long = 0
+        private set
+
+    // Touched only on libVLC's video thread (setup, lock, display, cleanup run there one after another).
+    private var buffer: Memory? = null
+    private var width = 0
+    private var height = 0
+    private var bytes = ByteArray(0)
+
+    // Kept in fields: JNA callbacks must stay reachable as long as libVLC may call them.
+    private val setup = LibVlc.FormatCallback { _, chroma, widthPtr, heightPtr, pitches, lines ->
+        val (w, h) = fit(widthPtr.getInt(0), heightPtr.getInt(0))
+        chroma.write(0, "RV32".toByteArray(Charsets.US_ASCII), 0, 4)
+        widthPtr.setInt(0, w)
+        heightPtr.setInt(0, h)
+        pitches.setInt(0, w * 4)
+        lines.setInt(0, h)
+        width = w
+        height = h
+        bytes = ByteArray(w * 4 * h)
+        // 32-byte aligned, as libVLC's video filters expect.
+        buffer = Memory(w * 4L * h + 32).align(32) as Memory
+        1
+    }
+    private val cleanup = LibVlc.CleanupCallback { buffer = null }
+    private val lock = LibVlc.LockCallback { _, planes ->
+        planes.setPointer(0, buffer)
+        null
+    }
+    private val display = LibVlc.DisplayCallback { _, _ ->
+        val source = buffer ?: return@DisplayCallback
+        source.read(0, bytes, 0, bytes.size)
+        val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+        _frames.value = Image.makeRaster(info, bytes, width * 4).toComposeImageBitmap()
+        frameCount++
+    }
+
+    init {
+        vlc.libvlc_video_set_format_callbacks(player, setup, cleanup)
+        vlc.libvlc_video_set_callbacks(player, lock, null, display, null)
+    }
+
+    /**
+     * libVLC ignores `:start-time` together with `:start-paused`, so the file starts playing, and once libVLC
+     * is playing it jumps to [offsetMillis] and pauses if asked. Blocks the calling (playback) thread for that.
+     */
+    override fun open(file: String, offsetMillis: Long, play: Boolean) {
+        vlc.libvlc_media_player_stop(player)
+        val media = vlc.libvlc_media_new_path(instance, file) ?: throw IllegalStateException("libVLC couldn't open $file")
+        try {
+            vlc.libvlc_media_player_set_media(player, media)
+        } finally {
+            vlc.libvlc_media_release(media)
+        }
+        vlc.libvlc_media_player_play(player)
+        val deadline = System.nanoTime() + OPEN_TIMEOUT_NANOS
+        while (vlc.libvlc_media_player_get_state(player) !in setOf(STATE_PLAYING, LibVlc.STATE_ENDED, LibVlc.STATE_ERROR)) {
+            if (System.nanoTime() > deadline) break
+            Thread.sleep(5)
+        }
+        if (offsetMillis > 0) vlc.libvlc_media_player_set_time(player, offsetMillis)
+        if (!play) vlc.libvlc_media_player_set_pause(player, 1)
+    }
+
+    override fun play() = vlc.libvlc_media_player_set_pause(player, 0)
+
+    override fun pause() = vlc.libvlc_media_player_set_pause(player, 1)
+
+    override fun seek(offsetMillis: Long) = vlc.libvlc_media_player_set_time(player, offsetMillis)
+
+    override val timeMillis: Long?
+        get() = vlc.libvlc_media_player_get_time(player).takeIf { it >= 0 }
+
+    override val ended: Boolean
+        get() = vlc.libvlc_media_player_get_state(player).let { it == LibVlc.STATE_ENDED || it == LibVlc.STATE_ERROR }
+
+    override fun release() {
+        vlc.libvlc_media_player_stop(player)
+        vlc.libvlc_media_player_release(player)
+        vlc.libvlc_release(instance)
+    }
+
+    companion object {
+        private const val STATE_PLAYING = 3
+        private const val OPEN_TIMEOUT_NANOS = 3_000_000_000L
+
+        /** Fixed engine settings, so playback is the same on every machine (no user VLC settings). */
+        val ARGS = listOf(
+            "--ignore-config", "--no-video-title-show", "--no-osd", "--no-snapshot-preview",
+            "--no-sub-autodetect-file", "--no-stats", "--quiet",
+        )
+
+        /** Frames are drawn at most at 1920×1080, keeping the shape; sizes stay even. */
+        fun fit(w: Int, h: Int): Pair<Int, Int> {
+            if (w <= 0 || h <= 0) return 1920 to 1080
+            val scale = minOf(1.0, 1920.0 / w, 1080.0 / h)
+            return ((w * scale).toInt() and 1.inv()).coerceAtLeast(2) to ((h * scale).toInt() and 1.inv()).coerceAtLeast(2)
+        }
+    }
+}
