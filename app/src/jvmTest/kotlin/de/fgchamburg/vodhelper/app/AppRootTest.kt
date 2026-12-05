@@ -48,6 +48,10 @@ import de.fgchamburg.vodhelper.core.project.StartggEvent
 import de.fgchamburg.vodhelper.core.project.StartggSet
 import de.fgchamburg.vodhelper.core.project.Vod
 import de.fgchamburg.vodhelper.core.project.VodPosition
+import de.fgchamburg.vodhelper.core.player.PlayerMessages
+import de.fgchamburg.vodhelper.app.player.VideoPlayer
+import androidx.compose.ui.semantics.SemanticsProperties
+import java.nio.file.Path
 import de.fgchamburg.vodhelper.core.settings.AppSettings
 import de.fgchamburg.vodhelper.core.settings.InMemorySettingsStore
 import de.fgchamburg.vodhelper.core.settings.RecentProject
@@ -897,5 +901,79 @@ class AppRootTest {
         waitUntil(timeoutMillis = 5_000) { stored("1")?.download == DownloadState.EXPIRED }
         waitForText(DownloadMessages.EXPIRED)
         onNode(rowButton("1", DownloadMessages.TRY_AGAIN)).assertExists()
+    }
+
+    // Two downloaded VODs; the downloaded files are a bit shorter than Twitch said.
+    private val editorProject = Project(
+        name = "Weekly",
+        vods = listOf(
+            v1.copy(download = DownloadState.DONE, localFile = "vods/a.mp4", media = MediaInfo(600_000)),
+            v3.copy(download = DownloadState.DONE, localFile = "vods/b.mp4", media = MediaInfo(240_000)),
+        ),
+    )
+
+    private fun ComposeUiTest.openForEditor(tools: VideoToolsReport = readyTools, newPlayer: () -> VideoPlayer) {
+        readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
+        projects.projects["/p/Weekly"] = editorProject
+        setContent {
+            AppRoot(
+                info, tools, accounts, settings, projects, picker, saves, browser,
+                channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
+                newPlayer = newPlayer,
+            )
+        }
+        waitForStatuses()
+        openRecent("Weekly")
+    }
+
+    @Test
+    fun `open editor plays the project's vods`() = runComposeUiTest {
+        val player = FakeVideoPlayer()
+        openForEditor { player }
+
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("editor").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("vod-time").assertTextEquals("VOD 1, 0:00:00.000")
+        onNodeWithTag("overall-time").assertTextEquals("0:00:00.000 / 0:14:00.000")
+        waitUntil(timeoutMillis = 5_000) { player.calls.isNotEmpty() }
+        assertEquals("open ${Path.of("/p/Weekly").resolve("vods/a.mp4")} 0 paused", player.calls.first())
+
+        onNodeWithText(PlayerMessages.FORWARD_30).performClick()
+        waitUntil(timeoutMillis = 5_000) {
+            onNodeWithTag("overall-time").fetchSemanticsNode().config[SemanticsProperties.Text].joinToString().startsWith("0:00:30.000")
+        }
+
+        onNodeWithText(PlayerMessages.BACK).performClick()
+        waitForText("All changes saved")
+        onAllNodesWithTag("editor").assertCountEquals(0)
+        waitUntil(timeoutMillis = 5_000) { player.calls.lastOrNull() == "release" }
+    }
+
+    @Test
+    fun `the editor needs the video player`() = runComposeUiTest {
+        val noVlc = VideoToolsReport(readyTools.statuses + (VideoTool.VLC to ToolStatus.Missing("/tools/vlc")))
+        var players = 0
+        openForEditor(noVlc) {
+            players++
+            FakeVideoPlayer()
+        }
+
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+
+        waitForText(ToolMessages.stepBlocked(VideoTool.VLC, ToolStatus.Missing("/tools/vlc")))
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).assertExists()
+        onAllNodesWithTag("editor").assertCountEquals(0)
+        assertEquals(0, players)
+    }
+
+    @Test
+    fun `a player that can't start says why`() = runComposeUiTest {
+        openForEditor { throw IllegalStateException("no plugins") }
+
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+
+        waitForText("The video player can't start: no plugins")
+        onAllNodesWithTag("editor").assertCountEquals(0)
     }
 }
