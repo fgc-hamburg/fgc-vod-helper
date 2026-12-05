@@ -12,13 +12,22 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.fgchamburg.vodhelper.core.AppInfo
 import de.fgchamburg.vodhelper.core.accounts.AccountAction
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
+import de.fgchamburg.vodhelper.core.download.DiskCheck
+import de.fgchamburg.vodhelper.core.download.DownloadMessages
+import de.fgchamburg.vodhelper.core.download.DownloadProgress
+import de.fgchamburg.vodhelper.core.download.DownloadStatus
+import de.fgchamburg.vodhelper.core.download.LiveDownload
+import de.fgchamburg.vodhelper.core.project.AudioSettings
+import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.LoadResult
+import de.fgchamburg.vodhelper.core.project.MediaInfo
+import de.fgchamburg.vodhelper.core.project.VideoSettings
 import de.fgchamburg.vodhelper.core.project.MatchDetails
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.ProjectMessages
@@ -29,6 +38,7 @@ import de.fgchamburg.vodhelper.core.settings.RecentProject
 import de.fgchamburg.vodhelper.core.startgg.StartggConnectState
 import de.fgchamburg.vodhelper.core.startgg.StartggMessages
 import de.fgchamburg.vodhelper.core.tools.HostOs
+import de.fgchamburg.vodhelper.core.tools.ToolMessages
 import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
 import de.fgchamburg.vodhelper.core.tools.VideoToolsChecker
@@ -78,15 +88,18 @@ class UiSnapshots {
     private val all = ready + (AccountKind.YOUTUBE to AccountStatus.Connected("FGC Hamburg"))
     private val missingStartgg = ready + (AccountKind.STARTGG to AccountStatus.NotConnected)
 
-    private fun snapshot(outDir: File, name: String, thumbnails: Int = 0, content: @Composable () -> Unit) = runComposeUiTest {
-        setContent {
-            Box(Modifier.size(1100.dp, 720.dp)) { AppTheme(content) }
+    /** [height]: taller than the window for screens whose point is further down than the window shows. */
+    private fun snapshot(outDir: File, name: String, thumbnails: Int = 0, height: Int = 720, content: @Composable () -> Unit) {
+        runDesktopComposeUiTest(width = 1024, height = maxOf(768, height)) {
+            setContent {
+                Box(Modifier.size(1100.dp, height.dp)) { AppTheme(content) }
+            }
+            // Thumbnails load in the background; wait until [thumbnails] of them are on screen.
+            val isThumbnail = SemanticsMatcher("is a thumbnail") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("thumbnail-") == true }
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(isThumbnail, useUnmergedTree = true).fetchSemanticsNodes().size >= thumbnails }
+            val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
+            ImageIO.write(image, "png", File(outDir, name))
         }
-        // Thumbnails load in the background; wait until [thumbnails] of them are on screen.
-        val isThumbnail = SemanticsMatcher("is a thumbnail") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("thumbnail-") == true }
-        waitUntil(timeoutMillis = 5_000) { onAllNodes(isThumbnail, useUnmergedTree = true).fetchSemanticsNodes().size >= thumbnails }
-        val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
-        ImageIO.write(image, "png", File(outDir, name))
     }
 
     @Test
@@ -232,6 +245,7 @@ class UiSnapshots {
         )
 
         renderVodScreens(outDir, projectFolder)
+        renderDownloadScreens(outDir, projectFolder)
     }
 
     /** Colour bars, one hue per VOD: a stand-in for Twitch thumbnails, made in code. */
@@ -275,5 +289,76 @@ class UiSnapshots {
         snapshot(outDir, "27-settings-retention.png") {
             SettingsScreen(info, all, realOrFakeReport(), { _, _ -> }, {}, retentionDays = 14)
         }
+    }
+
+    private fun renderDownloadScreens(outDir: File, projectFolder: String) {
+        val labels = VodLabels(ZoneId.of("Europe/Berlin"))
+        val now = 1_794_733_201L // Sun 15 Nov 2026, 10:00 in Hamburg
+        val part1 = Vod("2301", "Hamburg Weekly #13 – SF6 pools", "2026-11-14T13:00:05Z", 9_131_000, "https://t/2301")
+        val part2 = Vod("2302", "Hamburg Weekly #13 – Top 8 (stream restarted)", "2026-11-14T15:41:12Z", 7_503_000, "https://t/2302")
+        val part3 = Vod("2303", "Hamburg Weekly #13 – Top 8 (part 2)", "2026-11-14T18:02:40Z", 3_912_000, "https://t/2303")
+
+        fun downloadsProject(
+            vods: List<Vod>,
+            live: Map<String, LiveDownload> = emptyMap(),
+            downloadAll: Boolean = false,
+            closeHint: Boolean = false,
+            diskWarning: String? = null,
+        ) = @Composable {
+            val project = Project(name = "Hamburg Weekly #13", vods = vods)
+            ProjectScreen(
+                project, projectFolder, SaveState.Saved, {}, {},
+                vods = vods.map { labels.row(it, 7, now) },
+                thumbnails = colourBars,
+                downloads = vods.associate { it.id to DownloadStatus.of(it, live[it.id]) },
+                onDownloadAll = if (downloadAll) ({}) else null,
+                showCloseHint = closeHint,
+                diskWarning = diskWarning,
+            )
+        }
+
+        val media = MediaInfo(9_131_000, VideoSettings("h264", 1920, 1080, "60/1", "yuv420p"), AudioSettings("aac", 48_000, 2))
+        snapshot(
+            outDir, "50-project-downloading.png", thumbnails = 3, height = DOWNLOADS_HEIGHT,
+            content = downloadsProject(
+                listOf(
+                    part1.copy(download = DownloadState.DONE, localFile = "vods/2301.mp4", media = media),
+                    part2.copy(download = DownloadState.DOWNLOADING),
+                    part3.copy(download = DownloadState.DOWNLOADING),
+                ),
+                live = mapOf(
+                    part2.id to LiveDownload.Running(DownloadProgress(1_271_000_000, 3_126_000_000, 12_582_912, 154)),
+                    part3.id to LiveDownload.Waiting,
+                ),
+                closeHint = true,
+            ),
+        )
+        snapshot(
+            outDir, "51-project-download-problems.png", thumbnails = 3, height = DOWNLOADS_HEIGHT,
+            content = downloadsProject(
+                listOf(
+                    part1.copy(download = DownloadState.PAUSED),
+                    part2.copy(download = DownloadState.EXPIRED),
+                    part3.copy(download = DownloadState.FAILED),
+                ),
+                live = mapOf(
+                    part3.id to LiveDownload.Problem(ToolMessages.downloadFailed("Unable to extract video info", "please report this issue on")),
+                ),
+                downloadAll = true,
+            ),
+        )
+        snapshot(
+            outDir, "52-disk-space-warning.png", thumbnails = 3, height = DOWNLOADS_HEIGHT,
+            content = downloadsProject(
+                listOf(part1, part2, part3),
+                downloadAll = true,
+                diskWarning = DownloadMessages.diskWarning(DiskCheck.NotEnough(43_500_000_000, 12_300_000_000)),
+            ),
+        )
+    }
+
+    private companion object {
+        // Three VODs with their download rows, plus the buttons under them.
+        const val DOWNLOADS_HEIGHT = 1000
     }
 }
