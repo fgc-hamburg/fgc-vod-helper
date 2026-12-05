@@ -54,6 +54,27 @@ class SystemProcessRunnerTest {
     }
 
     @Test
+    fun `a failing line handler doesn't hang the stream`() {
+        // Enough output after the failing line to fill the pipe if nobody kept reading it.
+        val source = program(
+            """for (int i = 0; i < 3; i++) System.out.println("line " + i); System.out.print("x".repeat(1 << 20)); System.out.flush(); System.exit(5);""",
+        )
+        val lines = CopyOnWriteArrayList<String>()
+        var code: Int? = null
+        val thread = Thread {
+            code = SystemProcessRunner().stream(listOf(java, source)) {
+                lines += it
+                if (it == "line 0") error("handler broke")
+            }
+        }
+        thread.start()
+        thread.join(10_000)
+        assertFalse(thread.isAlive, "stream didn't return")
+        assertEquals(5, code)
+        assertEquals(listOf("line 0", "line 1", "line 2"), lines.take(3))
+    }
+
+    @Test
     fun `stopping a streamed process ends it`() {
         val source = program(
             """System.out.println("pid " + ProcessHandle.current().pid()); System.out.println("started"); System.out.flush(); Thread.sleep(60000);""",
