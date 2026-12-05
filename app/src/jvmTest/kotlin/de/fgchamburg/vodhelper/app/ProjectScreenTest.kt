@@ -4,7 +4,9 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,6 +14,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
+import de.fgchamburg.vodhelper.core.download.DownloadAction
+import de.fgchamburg.vodhelper.core.download.DownloadMessages
+import de.fgchamburg.vodhelper.core.download.DownloadStatusView
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.SaveState
 import de.fgchamburg.vodhelper.core.vods.VodRow
@@ -56,6 +61,73 @@ class ProjectScreenTest {
         onAllNodesWithText("Pick VODs").assertCountEquals(0)
         onNodeWithText("Change VODs").performClick()
         assertEquals(1, picks)
+    }
+
+    private val rows = listOf(
+        VodRow("9", "Weekly pt 1", "Sat 14 Nov 2026, 10:00", "1:00:00", "", null, false),
+        VodRow("3", "Weekly pt 2", "Sat 14 Nov 2026, 14:00", "2:05:03", "", null, false),
+    )
+
+    @Test
+    fun `shows each vod's download status and its buttons`() = runComposeUiTest {
+        val running = DownloadStatusView("42% · 1.2 GB of 2.9 GB", false, 0.42f, listOf(DownloadAction.PAUSE, DownloadAction.CANCEL))
+        val notStarted = DownloadStatusView("Not downloaded yet", false, null, listOf(DownloadAction.DOWNLOAD))
+        val actions = mutableListOf<Pair<String, DownloadAction>>()
+        setContent {
+            ProjectScreen(
+                project, "/v/Weekly", SaveState.Saved, {}, {}, vods = rows,
+                downloads = mapOf("9" to running, "3" to notStarted),
+                onDownloadAction = { id, action -> actions += id to action },
+            )
+        }
+
+        onNodeWithTag("download-9").assert(hasAnyDescendant(hasText("42% · 1.2 GB of 2.9 GB")))
+        onNodeWithTag("picked-9").assert(hasAnyDescendant(hasTestTag("download-9")))
+        onNode(hasText("Cancel download") and hasAnyAncestor(hasTestTag("download-9"))).assertExists()
+        onNode(hasText("Pause") and hasAnyAncestor(hasTestTag("download-9"))).performClick()
+        onNode(hasText("Download") and hasAnyAncestor(hasTestTag("download-3"))).performClick()
+        assertEquals(listOf("9" to DownloadAction.PAUSE, "3" to DownloadAction.DOWNLOAD), actions)
+    }
+
+    @Test
+    fun `download all calls back`() = runComposeUiTest {
+        var calls = 0
+        setContent {
+            ProjectScreen(
+                project, "/v/Weekly", SaveState.Saved, {}, {}, vods = rows,
+                onDownloadAll = { calls++ }, downloadNotice = "yt-dlp is missing", showCloseHint = true,
+            )
+        }
+
+        onNodeWithText("yt-dlp is missing").assertExists()
+        onNodeWithText(DownloadMessages.CLOSE_HINT).assertExists()
+        onNodeWithText("Download all").performClick()
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `without download all the button is hidden`() = runComposeUiTest {
+        setContent { ProjectScreen(project, "/v/Weekly", SaveState.Saved, {}, {}, vods = rows) }
+
+        onAllNodesWithText("Download all").assertCountEquals(0)
+        onAllNodesWithText(DownloadMessages.CLOSE_HINT).assertCountEquals(0)
+    }
+
+    @Test
+    fun `shows the disk warning and its answers`() = runComposeUiTest {
+        val answers = mutableListOf<Boolean>()
+        setContent {
+            ProjectScreen(
+                project, "/v/Weekly", SaveState.Saved, {}, {}, vods = rows,
+                diskWarning = "These downloads need about 43.5 GB", onDiskWarningAnswer = { answers += it },
+            )
+        }
+
+        onNodeWithText("Not enough free disk space").assertExists()
+        onNodeWithText("These downloads need about 43.5 GB").assertExists()
+        onNodeWithText("Download anyway").performClick()
+        onNodeWithText("Cancel").performClick()
+        assertEquals(listOf(true, false), answers)
     }
 
     @Test
