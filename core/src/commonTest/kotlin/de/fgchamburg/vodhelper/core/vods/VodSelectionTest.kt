@@ -1,8 +1,11 @@
 package de.fgchamburg.vodhelper.core.vods
 
+import de.fgchamburg.vodhelper.core.project.AudioSettings
 import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.Match
+import de.fgchamburg.vodhelper.core.project.MediaInfo
 import de.fgchamburg.vodhelper.core.project.Project
+import de.fgchamburg.vodhelper.core.project.VideoSettings
 import de.fgchamburg.vodhelper.core.project.Vod
 import de.fgchamburg.vodhelper.core.project.VodPosition
 import kotlin.test.Test
@@ -36,7 +39,26 @@ class VodSelectionTest {
         val saved = VodSelection.save(project, listOf(part2, part1))
 
         assertEquals(
-            listOf(part1, part2.copy(localFile = "vods/100.mp4", download = DownloadState.DONE)),
+            // The title is fresh from Twitch; the length stays the downloaded file's.
+            listOf(part1, part2.copy(lengthMillis = 5, localFile = "vods/100.mp4", download = DownloadState.DONE)),
+            saved.vods,
+        )
+    }
+
+    @Test
+    fun `save keeps a downloaded vod's length and media`() {
+        val media = MediaInfo(3_000, VideoSettings("h264", 1920, 1080, "60/1", "yuv420p"), AudioSettings("aac", 48000, 2))
+        val done = part2.copy(lengthMillis = 3_000, localFile = "vods/100.mp4", download = DownloadState.DONE, media = media)
+        val notStarted = part1.copy(lengthMillis = 1_000)
+        val project = Project(name = "p", vods = listOf(notStarted, done))
+
+        val saved = VodSelection.save(project, listOf(part1.copy(lengthMillis = 2_000), part2.copy(lengthMillis = 9_000)))
+
+        assertEquals(
+            listOf(
+                part1.copy(lengthMillis = 2_000),
+                part2.copy(lengthMillis = 3_000, localFile = "vods/100.mp4", download = DownloadState.DONE, media = media),
+            ),
             saved.vods,
         )
     }

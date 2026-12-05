@@ -1,5 +1,6 @@
 package de.fgchamburg.vodhelper.core.vods
 
+import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.Vod
 import java.time.Instant
 import java.time.ZoneId
@@ -16,7 +17,9 @@ class VodLabels(private val zone: ZoneId) {
         VodExpiry.startEpochSeconds(iso)?.let { format.format(Instant.ofEpochSecond(it).atZone(zone)) } ?: iso
 
     fun row(vod: Vod, retentionDays: Int, nowEpochSeconds: Long, onTwitch: Boolean = true): VodRow {
-        val days = VodExpiry.daysLeft(vod.broadcastStart, retentionDays, nowEpochSeconds)
+        // Once downloaded, Twitch deleting the VOD no longer matters.
+        val days = if (vod.download == DownloadState.DONE) null
+        else VodExpiry.daysLeft(vod.broadcastStart, retentionDays, nowEpochSeconds)
         return VodRow(
             id = vod.id,
             title = VodMessages.title(vod.title),

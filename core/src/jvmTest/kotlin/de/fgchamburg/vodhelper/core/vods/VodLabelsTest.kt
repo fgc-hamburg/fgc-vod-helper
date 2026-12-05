@@ -1,5 +1,6 @@
 package de.fgchamburg.vodhelper.core.vods
 
+import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.Vod
 import java.time.ZoneId
 import kotlin.test.Test
@@ -45,4 +46,14 @@ class VodLabelsTest {
     @Test
     fun `a vod twitch no longer lists says so`() =
         assertEquals("No longer on Twitch", berlin.row(Vod("1", "t", start, 0), 7, startSeconds, onTwitch = false).note)
+
+    @Test
+    fun `a downloaded vod shows no days left on twitch`() {
+        val vod = Vod("1", "t", start, 0, download = DownloadState.DONE)
+        val row = berlin.row(vod, 7, startSeconds + 6 * 86_400)
+        assertEquals(null, row.expiry)
+        assertEquals(false, row.expiresSoon)
+        // Not downloaded yet: the same VOD still warns.
+        assertEquals(true, berlin.row(vod.copy(download = DownloadState.NOT_STARTED), 7, startSeconds + 6 * 86_400).expiresSoon)
+    }
 }

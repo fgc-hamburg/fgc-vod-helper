@@ -15,7 +15,13 @@ class ProjectJsonTest {
                 "2301234567", "Weekly #12 pt 1", "2026-11-14T13:00:05Z", 7_200_000,
                 "https://static-cdn.jtvnw.net/cf_vods/d1m7jfoe9zdc1j/abc/thumb/thumb0-320x180.jpg",
                 "vods/2301234567.mp4", DownloadState.DONE,
+                MediaInfo(
+                    7_201_533,
+                    VideoSettings("h264", 1920, 1080, "60/1", "yuv420p"),
+                    AudioSettings("aac", 48000, 2),
+                ),
             ),
+            Vod("2301234568", "Weekly #12 pt 2", "2026-11-14T16:00:00Z", 3_600_000, download = DownloadState.PAUSED),
         ),
         startggEvent = StartggEvent(
             "https://www.start.gg/tournament/hh-weekly-12/event/sf6",
@@ -33,7 +39,7 @@ class ProjectJsonTest {
     // Written by hand from the field order in the plan, not generated from the code.
     private val sampleGolden = """
 {
-    "schemaVersion": 2,
+    "schemaVersion": 3,
     "name": "Hamburg Weekly #12",
     "vods": [
         {
@@ -43,7 +49,32 @@ class ProjectJsonTest {
             "lengthMillis": 7200000,
             "thumbnailUrl": "https://static-cdn.jtvnw.net/cf_vods/d1m7jfoe9zdc1j/abc/thumb/thumb0-320x180.jpg",
             "localFile": "vods/2301234567.mp4",
-            "download": "done"
+            "download": "done",
+            "media": {
+                "durationMillis": 7201533,
+                "video": {
+                    "codec": "h264",
+                    "width": 1920,
+                    "height": 1080,
+                    "frameRate": "60/1",
+                    "pixelFormat": "yuv420p"
+                },
+                "audio": {
+                    "codec": "aac",
+                    "sampleRate": 48000,
+                    "channels": 2
+                }
+            }
+        },
+        {
+            "id": "2301234568",
+            "title": "Weekly #12 pt 2",
+            "broadcastStart": "2026-11-14T16:00:00Z",
+            "lengthMillis": 3600000,
+            "thumbnailUrl": "",
+            "localFile": null,
+            "download": "paused",
+            "media": null
         }
     ],
     "startggEvent": {
@@ -108,7 +139,7 @@ class ProjectJsonTest {
     fun `a new project writes every field`() {
         val expected = """
 {
-    "schemaVersion": 2,
+    "schemaVersion": 3,
     "name": "Hamburg Weekly #12",
     "vods": [],
     "startggEvent": null,
@@ -135,7 +166,7 @@ class ProjectJsonTest {
 
     @Test
     fun `a newer schema version is refused`() {
-        assertEquals(ProjectDecodeResult.TooNew, ProjectJson.decode("""{"schemaVersion": 3, "name": "x"}"""))
+        assertEquals(ProjectDecodeResult.TooNew, ProjectJson.decode("""{"schemaVersion": 4, "name": "x"}"""))
     }
 
     @Test
@@ -144,9 +175,21 @@ class ProjectJsonTest {
         val result = assertIs<ProjectDecodeResult.Ok>(ProjectJson.decode(v1))
         assertEquals(listOf(Vod("1", "t", "2026-11-14T13:00:05Z", 5)), result.project.vods)
         assertEquals("", result.project.vods.single().thumbnailUrl)
-        // Saved again, it is a version 2 file, so an older app says "update the app" instead of "damaged".
+        // Saved again, it is a current-version file, so an older app says "update the app" instead of "damaged".
         assertEquals(PROJECT_SCHEMA_VERSION, result.project.schemaVersion)
-        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 2,"))
+        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 3,"))
+    }
+
+    @Test
+    fun `a schema 2 file still loads`() {
+        val v2 = """{"schemaVersion": 2, "name": "x", "vods": [{"id": "1", "title": "t", "broadcastStart": "2026-11-14T13:00:05Z", "lengthMillis": 5, "thumbnailUrl": "https://t/1.jpg", "localFile": "vods/1.mp4", "download": "done"}]}"""
+        val result = assertIs<ProjectDecodeResult.Ok>(ProjectJson.decode(v2))
+        assertEquals(
+            listOf(Vod("1", "t", "2026-11-14T13:00:05Z", 5, "https://t/1.jpg", "vods/1.mp4", DownloadState.DONE, media = null)),
+            result.project.vods,
+        )
+        assertEquals(3, result.project.schemaVersion)
+        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 3,"))
     }
 
     @Test
