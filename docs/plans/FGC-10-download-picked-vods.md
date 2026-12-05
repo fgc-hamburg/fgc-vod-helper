@@ -416,7 +416,11 @@ Waiting VODs (DOWNLOADING, not running) show as `Waiting` in `live`. A result fo
 
 ## Found while building
 
-(filled in during the build)
+- `DownloadQueue` takes an `ioDispatcher` (last parameter) so tests can see `discard` run after a cancelled download has stopped.
+- `LiveDownload` lives in its own file (`download/LiveDownload.kt`) because `DownloadStatus` (Task 3) needs it before the queue exists.
+- The download screens are taller than the 720 px window, so `UiSnapshots.snapshot` takes a height; 50–52 render at 1000 px.
+- "Check for update" is gated in `Main.kt` (around `YtDlpUpdater.update`), not in `AppRoot`, so `AppRoot` has no gate parameter.
+- Real yt-dlp 2026.10.26 with the exact command, against a slow local HLS stream: killed after 6 s (686 764 bytes in `2301.mp4.part`, state in `2301.mp4.ytdl`), run again → continued at 687 788 bytes, exit 0, `FixupM3u8` wrote a real MP4 of 120.02 s with all 3600 frames. The state file is `<id>.mp4.ytdl` (not `.part.ytdl`); `discard` deletes it by its `<id>.` prefix.
 
 ## Out of scope
 
