@@ -91,6 +91,27 @@ class YtDlpErrorsTest {
     }
 
     @Test
+    fun `a fragment that 404s on every retry is a missing fragment, not an expired vod`() {
+        val retries = (1..10).joinToString("\n") {
+            "[download] Got error: HTTP Error 404: Not Found. Retrying fragment 12 ($it/10)..."
+        }
+        val output = "[twitch:vod] Extracting URL: https://www.twitch.tv/videos/2301\n" +
+            "[download] Destination: vods/2301.mp4\n" +
+            retries + "\n" +
+            "ERROR: fragment 12 not found, unable to continue\n"
+        assertFalse(YtDlpErrors.unavailable(output))
+        assertFalse(YtDlpErrors.connectionLost(output))
+        assertFalse(YtDlpErrors.subscribersOnly(output))
+        assertEquals("fragment 12 not found, unable to continue", YtDlpErrors.errorReason(output))
+    }
+
+    @Test
+    fun `a 404 outside an error line doesn't count`() {
+        assertFalse(YtDlpErrors.unavailable("[download] Got error: HTTP Error 404: Not Found. Retrying (1/10)...\n[download] 100%"))
+        assertFalse(YtDlpErrors.unavailable("WARNING: [twitch:vod] Video 2301 does not exist"))
+    }
+
+    @Test
     fun `the reason drops the extractor and the report request`() {
         val output = "ERROR: [twitch:vod] v2301: Unable to extract foo; please report this issue on  " +
             "https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. " +

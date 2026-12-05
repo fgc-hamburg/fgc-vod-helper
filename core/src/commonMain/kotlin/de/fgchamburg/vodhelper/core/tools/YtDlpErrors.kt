@@ -31,11 +31,16 @@ object YtDlpErrors {
     }
 
     private val doesNotExist = Regex("""video \S+ does not exist""")
+    private val fragmentNotFound = Regex("""fragment \d+ not found""", RegexOption.IGNORE_CASE)
 
-    /** True when Twitch no longer has the VOD (expired or deleted). Check before [connectionLost]: a 404 playlist matches both. */
+    /**
+     * True when Twitch no longer has the VOD (expired or deleted). Check before [connectionLost]: a 404 playlist matches both.
+     * Only "ERROR:" lines count: yt-dlp also prints a 404 on each retry of a single missing fragment, which isn't an expired VOD.
+     */
     fun unavailable(output: String): Boolean {
-        val text = normalised(output)
-        return doesNotExist.containsMatchIn(text) || "http error 404" in text || "http error 410" in text
+        if (fragmentNotFound.containsMatchIn(output)) return false
+        val errors = normalised(output.lines().map { it.trim() }.filter { it.startsWith("ERROR:") }.joinToString("\n"))
+        return doesNotExist.containsMatchIn(errors) || "http error 404" in errors || "http error 410" in errors
     }
 
     private val connectionSigns = listOf(
