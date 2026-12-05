@@ -72,8 +72,8 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
     }
 
     /**
-     * libVLC ignores `:start-time` together with `:start-paused`, so the file starts playing, and once libVLC
-     * is playing it jumps to [offsetMillis] and pauses if asked. Blocks the calling (playback) thread for that.
+     * libVLC ignores `:start-time` together with `:start-paused`, so the file starts playing; once libVLC is
+     * playing, it pauses if asked and then jumps to [offsetMillis]. Blocks the calling (playback) thread for that.
      */
     override fun open(file: String, offsetMillis: Long, play: Boolean) {
         vlc.libvlc_media_player_stop(player)
@@ -89,8 +89,10 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
             if (System.nanoTime() > deadline) break
             Thread.sleep(5)
         }
-        if (offsetMillis > 0) vlc.libvlc_media_player_set_time(player, offsetMillis)
+        // Pause first, then jump: a jump while paused shows exactly that frame. Pausing right after a jump
+        // would keep showing the file's first frame.
         if (!play) vlc.libvlc_media_player_set_pause(player, 1)
+        if (offsetMillis > 0 || !play) vlc.libvlc_media_player_set_time(player, offsetMillis)
     }
 
     override fun play() = vlc.libvlc_media_player_set_pause(player, 0)

@@ -114,14 +114,13 @@ class BundledPlayerTest {
             }
             player.seek(1_500)
             val atStart = settle()
-            println("seek 1500 -> t=${player.timeMillis}")
+            // Opening paused at 1.5 s showed that frame, not the file's first one.
+            assertEquals(atStart, still, "opening paused at 1.5 s didn't show the frame at 1.5 s")
             player.seek(1_534)
             val next = settle()
-            println("seek 1534 -> t=${player.timeMillis}")
             assertTrue(next != atStart, "a frame forward showed the same picture")
             player.seek(1_500)
             val back = settle()
-            println("seek 1500 -> t=${player.timeMillis}")
             assertEquals(atStart, back, "a frame back didn't show the earlier picture")
 
             player.seek(2_500)
