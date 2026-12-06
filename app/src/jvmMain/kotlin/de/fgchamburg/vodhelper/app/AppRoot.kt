@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import de.fgchamburg.vodhelper.app.player.EditorSession
+import de.fgchamburg.vodhelper.app.player.VideoPlayer
 import de.fgchamburg.vodhelper.core.AppInfo
 import de.fgchamburg.vodhelper.core.Clock
 import de.fgchamburg.vodhelper.core.SystemClock
@@ -24,6 +26,8 @@ import de.fgchamburg.vodhelper.core.download.DownloadMessages
 import de.fgchamburg.vodhelper.core.download.DownloadQueue
 import de.fgchamburg.vodhelper.core.download.DownloadStatus
 import de.fgchamburg.vodhelper.core.download.VodFetcher
+import de.fgchamburg.vodhelper.core.player.PlayerMessages
+import de.fgchamburg.vodhelper.core.player.Timeline
 import de.fgchamburg.vodhelper.core.project.CreateResult
 import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.LoadResult
@@ -48,6 +52,7 @@ import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
 import de.fgchamburg.vodhelper.core.twitch.ChannelVideos
 import de.fgchamburg.vodhelper.core.vods.VodLabels
 import de.fgchamburg.vodhelper.core.vods.VodSelection
+import java.nio.file.Path
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,7 +61,7 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { SETUP, HOME, SETTINGS, NEW_PROJECT, PROJECT, PICK_VODS }
+enum class Screen { SETUP, HOME, SETTINGS, NEW_PROJECT, PROJECT, PICK_VODS, EDITOR }
 
 /**
  * Holds navigation, account and project state; the screens themselves are stateless.
@@ -83,6 +88,8 @@ fun AppRoot(
     // Null where VODs can't be downloaded (tests that don't need it); hides the download rows.
     fetcher: VodFetcher? = null,
     diskSpace: DiskSpace = DiskSpace { Long.MAX_VALUE },
+    // Null where the editor isn't needed (tests); then "Open editor" does nothing.
+    newPlayer: (() -> VideoPlayer)? = null,
 ) {
     val initialSettings = remember { settings.load() }
     var screen by remember { mutableStateOf(if (initialSettings.setupDone) Screen.HOME else Screen.SETUP) }
@@ -112,6 +119,9 @@ fun AppRoot(
     var downloadNotice by remember { mutableStateOf<String?>(null) }
     var pendingDownload by remember { mutableStateOf<List<String>?>(null) }
     var diskWarning by remember { mutableStateOf<String?>(null) }
+    var editor by remember { mutableStateOf<EditorSession?>(null) }
+    var editorNotice by remember { mutableStateOf<String?>(null) }
+    var openingEditor by remember { mutableStateOf(false) }
     val startgg = accounts.filterIsInstance<StartggAccount>().firstOrNull()
     val scope = rememberCoroutineScope()
 
@@ -134,8 +144,15 @@ fun AppRoot(
         }
     }
 
+    fun closeEditor() {
+        editor?.close()
+        editor = null
+        editorNotice = null
+    }
+
     fun startSession(folder: String, opened: Project) {
         val open = ProjectSession(projects, folder, opened)
+        closeEditor()
         queue?.stop()?.let { queueStopped = it }
         session = open
         project = opened
@@ -195,6 +212,43 @@ fun AppRoot(
                     diskWarning = DownloadMessages.diskWarning(check)
                 }
             }
+        }
+    }
+
+    // Starts the player for the project's downloaded VODs, off the UI thread, once the bundled engine is known to be there.
+    fun openEditor(open: ProjectSession, current: Project) {
+        val timeline = Timeline.of(current.vods) ?: return
+        val create = newPlayer ?: return
+        if (openingEditor) return
+        val report = tools
+        if (report == null) {
+            editorNotice = PlayerMessages.TOOLS_CHECKING
+            return
+        }
+        try {
+            report.require(VideoTool.VLC)
+        } catch (e: VideoToolUnavailableException) {
+            editorNotice = e.message
+            return
+        }
+        openingEditor = true
+        scope.launch {
+            val started = withContext(Dispatchers.IO) {
+                runCatching { EditorSession(timeline, { Path.of(open.folder).resolve(it).toString() }, create()) }
+            }
+            openingEditor = false
+            // The project was closed meanwhile: this player isn't wanted any more.
+            if (session !== open) {
+                started.getOrNull()?.close()
+                return@launch
+            }
+            started
+                .onSuccess {
+                    editor = it
+                    editorNotice = null
+                    screen = Screen.EDITOR
+                }
+                .onFailure { editorNotice = PlayerMessages.unavailable(it.message ?: "unknown error") }
         }
     }
 
@@ -357,6 +411,7 @@ fun AppRoot(
                             }
                         },
                         onClose = {
+                            closeEditor()
                             queue?.stop()?.let { queueStopped = it }
                             queue = null
                             downloadNotice = null
@@ -430,6 +485,30 @@ fun AppRoot(
                             pendingDownload = null
                             diskWarning = null
                             if (downloadAnyway && ids != null) queue?.download(ids)
+                        },
+                        editorReady = Timeline.of(current.vods) != null,
+                        onOpenEditor = { openEditor(open, current) },
+                        editorNotice = editorNotice,
+                    )
+                }
+            }
+            Screen.EDITOR -> {
+                val current = project
+                val e = editor
+                if (current != null && e != null) {
+                    val state by e.state.collectAsState()
+                    val frame by e.frames.collectAsState()
+                    EditorScreen(
+                        current.name, e.timeline, state, frame,
+                        onTogglePlay = e::togglePlay,
+                        onSeek = e::seekTo,
+                        onJump = e::jump,
+                        onPreviousFrame = e::previousFrame,
+                        onNextFrame = e::nextFrame,
+                        onBack = {
+                            e.close()
+                            editor = null
+                            screen = Screen.PROJECT
                         },
                     )
                 }

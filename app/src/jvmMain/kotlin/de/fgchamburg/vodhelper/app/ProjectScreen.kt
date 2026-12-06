@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import de.fgchamburg.vodhelper.core.download.DownloadAction
 import de.fgchamburg.vodhelper.core.download.DownloadMessages
 import de.fgchamburg.vodhelper.core.download.DownloadStatusView
+import de.fgchamburg.vodhelper.core.player.PlayerMessages
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.ProjectMessages
 import de.fgchamburg.vodhelper.core.project.SaveState
@@ -50,6 +51,11 @@ fun ProjectScreen(
     showCloseHint: Boolean = false,
     diskWarning: String? = null,
     onDiskWarningAnswer: (downloadAnyway: Boolean) -> Unit = {},
+    // True once every picked VOD is downloaded.
+    editorReady: Boolean = false,
+    onOpenEditor: () -> Unit = {},
+    // Why the editor didn't open (e.g. the video player is missing); shown in the error colour.
+    editorNotice: String? = null,
     eventSection: @Composable () -> Unit = {},
 ) {
     Column(
@@ -73,6 +79,7 @@ fun ProjectScreen(
             Text(folder, style = MaterialTheme.typography.bodyMedium)
             Text(ProjectMessages.saveStatus(saveState), style = MaterialTheme.typography.bodyMedium)
             VodsSection(vods, thumbnails, onPickVods, downloads, onDownloadAction, onDownloadAll, downloadNotice, showCloseHint)
+            if (vods.isNotEmpty()) EditorEntry(editorReady, onOpenEditor, editorNotice)
             eventSection()
         }
     }
@@ -118,6 +125,15 @@ private fun VodsSection(
             if (showCloseHint) Text(DownloadMessages.CLOSE_HINT, style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onClick = onPickVods) { Text(VodMessages.CHANGE) }
         }
+    }
+}
+
+@Composable
+private fun EditorEntry(ready: Boolean, onOpenEditor: () -> Unit, notice: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onOpenEditor, enabled = ready, modifier = Modifier.testTag("open-editor")) { Text(PlayerMessages.OPEN_EDITOR) }
+        if (!ready) Text(PlayerMessages.NOT_ALL_DOWNLOADED, style = MaterialTheme.typography.bodyMedium)
+        notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     }
 }
 

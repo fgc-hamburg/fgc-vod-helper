@@ -4,6 +4,9 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
@@ -17,6 +20,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import de.fgchamburg.vodhelper.core.download.DownloadAction
 import de.fgchamburg.vodhelper.core.download.DownloadMessages
 import de.fgchamburg.vodhelper.core.download.DownloadStatusView
+import de.fgchamburg.vodhelper.core.player.PlayerMessages
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.SaveState
 import de.fgchamburg.vodhelper.core.vods.VodRow
@@ -128,6 +132,40 @@ class ProjectScreenTest {
         onNodeWithText("Download anyway").performClick()
         onNodeWithText("Cancel").performClick()
         assertEquals(listOf(true, false), answers)
+    }
+
+    @Test
+    fun `open editor is offered once every vod is downloaded`() = runComposeUiTest {
+        var opens = 0
+        setContent { ProjectScreen(project, "/v/Weekly", SaveState.Saved, {}, {}, vods = rows, editorReady = true, onOpenEditor = { opens++ }) }
+
+        onNodeWithTag("open-editor").assertIsEnabled().assertTextEquals(PlayerMessages.OPEN_EDITOR)
+        onAllNodesWithText(PlayerMessages.NOT_ALL_DOWNLOADED).assertCountEquals(0)
+        onNodeWithTag("open-editor").performClick()
+        assertEquals(1, opens)
+    }
+
+    @Test
+    fun `open editor waits for downloads`() = runComposeUiTest {
+        var opens = 0
+        setContent { ProjectScreen(project, "/v/Weekly", SaveState.Saved, {}, {}, vods = rows, editorReady = false, onOpenEditor = { opens++ }) }
+
+        onNodeWithTag("open-editor").assertIsNotEnabled()
+        onNodeWithText(PlayerMessages.NOT_ALL_DOWNLOADED).assertExists()
+        onNodeWithTag("open-editor").performClick()
+        assertEquals(0, opens)
+    }
+
+    @Test
+    fun `editor notice is shown`() = runComposeUiTest {
+        setContent {
+            ProjectScreen(
+                project, "/v/Weekly", SaveState.Saved, {}, {}, vods = rows, editorReady = true,
+                editorNotice = "The video player can't start: no plugins",
+            )
+        }
+
+        onNodeWithText("The video player can't start: no plugins").assertExists()
     }
 
     @Test

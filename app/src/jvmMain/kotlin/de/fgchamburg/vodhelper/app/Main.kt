@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import de.fgchamburg.vodhelper.app.player.LibVlc
+import de.fgchamburg.vodhelper.app.player.LibVlcPlayer
 import de.fgchamburg.vodhelper.core.AppInfo
 import de.fgchamburg.vodhelper.core.BuildConfig
 import de.fgchamburg.vodhelper.core.accounts.Accounts
@@ -124,6 +126,7 @@ fun main(args: Array<String>) {
                 },
                 fetcher = fetcher,
                 diskSpace = FileStoreDiskSpace,
+                newPlayer = { LibVlcPlayer(LibVlc.load(VideoToolsLayout.fromSystem() ?: error("the video tools folder isn't set"))) },
             )
         }
     }

@@ -19,6 +19,7 @@ kotlin {
             implementation(project(":core"))
             implementation(compose.desktop.currentOs)
             implementation(compose.material3)
+            implementation(libs.jna)
         }
         jvmTest.dependencies {
             implementation(kotlin("test"))
@@ -76,7 +77,7 @@ val videoToolsProps: Map<String, String> = toolPlatform?.let { p ->
 
 val jvmTestTask = tasks.named<Test>("jvmTest") {
     maxHeapSize = "1g" // the Compose UI tests together outgrow the 512 MB default
-    filter { excludeTestsMatching("*BundledVideoToolsTest") }
+    filter { excludeTestsMatching("*Bundled*Test") }
     if (snapshotsDir != null) {
         dependsOn(prepareVideoTools)
         systemProperty("ui.snapshots.dir", snapshotsDir)
@@ -91,7 +92,7 @@ val bundledToolsTest by tasks.registering(Test::class) {
     testClassesDirs = jvmTest.testClassesDirs
     classpath = jvmTest.classpath
     useJUnit()
-    filter { includeTestsMatching("*BundledVideoToolsTest") }
+    filter { includeTestsMatching("*Bundled*Test") }
     dependsOn(prepareVideoTools)
     videoToolsProps.forEach { (k, v) -> systemProperty(k, v) }
 }

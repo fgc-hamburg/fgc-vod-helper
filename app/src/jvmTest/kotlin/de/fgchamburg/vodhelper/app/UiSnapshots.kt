@@ -54,7 +54,11 @@ import de.fgchamburg.vodhelper.core.project.Vod
 import de.fgchamburg.vodhelper.core.vods.VodLabels
 import de.fgchamburg.vodhelper.core.vods.VodMarks
 import de.fgchamburg.vodhelper.core.vods.VodMessages
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import de.fgchamburg.vodhelper.core.player.PlaybackState
+import de.fgchamburg.vodhelper.core.player.Timeline
+import de.fgchamburg.vodhelper.core.player.TimelinePoint
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.File
@@ -246,6 +250,7 @@ class UiSnapshots {
 
         renderVodScreens(outDir, projectFolder)
         renderDownloadScreens(outDir, projectFolder)
+        renderEditorScreens(outDir, projectFolder)
     }
 
     /** Colour bars, one hue per VOD: a stand-in for Twitch thumbnails, made in code. */
@@ -353,6 +358,60 @@ class UiSnapshots {
                 listOf(part1, part2, part3),
                 downloadAll = true,
                 diskWarning = DownloadMessages.diskWarning(DiskCheck.NotEnough(43_500_000_000, 12_300_000_000)),
+            ),
+        )
+    }
+
+    /** A video picture made in code: eight colour bars over a dark band, the size of a 720p stream. */
+    private fun colourBarsFrame(): ImageBitmap {
+        val image = BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB)
+        for (x in 0 until 1280) {
+            val bar = Color.HSBtoRGB(x / 160 / 8f, 0.6f, 0.85f)
+            for (y in 0 until 720) image.setRGB(x, y, if (y >= 600) Color.HSBtoRGB(0f, 0f, 0.15f) else bar)
+        }
+        return image.toComposeImageBitmap()
+    }
+
+    private fun renderEditorScreens(outDir: File, projectFolder: String) {
+        val labels = VodLabels(ZoneId.of("Europe/Berlin"))
+        val now = 1_794_733_201L // Sun 15 Nov 2026, 10:00 in Hamburg
+        fun downloaded(vod: Vod) = vod.copy(
+            download = DownloadState.DONE,
+            localFile = "vods/${vod.id}.mp4",
+            media = MediaInfo(vod.lengthMillis, VideoSettings("h264", 1920, 1080, "60/1", "yuv420p"), AudioSettings("aac", 48_000, 2)),
+        )
+        val part1 = downloaded(Vod("2301", "Hamburg Weekly #13 – SF6 pools", "2026-11-14T13:00:05Z", 9_131_000, "https://t/2301"))
+        val part2 = downloaded(Vod("2302", "Hamburg Weekly #13 – Top 8 (stream restarted)", "2026-11-14T15:41:12Z", 7_503_000, "https://t/2302"))
+        val part3 = downloaded(Vod("2303", "Hamburg Weekly #13 – Top 8 (part 2)", "2026-11-14T18:02:40Z", 3_912_000, "https://t/2303"))
+        val timeline = Timeline.of(listOf(part1, part2, part3))!!
+        val frame = colourBarsFrame()
+
+        fun editor(state: PlaybackState) = @Composable {
+            EditorScreen("Hamburg Weekly #13", timeline, state, frame, {}, {}, {}, {}, {}, {})
+        }
+        snapshot(outDir, "60-editor.png", content = editor(PlaybackState(timeline.globalOf(TimelinePoint(1, 1_234_567)), playing = false)))
+        snapshot(outDir, "61-editor-playing.png", content = editor(PlaybackState(timeline.globalOf(TimelinePoint(2, 61_000)), playing = true)))
+
+        fun editorProject(vods: List<Vod>, live: Map<String, LiveDownload> = emptyMap()) = @Composable {
+            ProjectScreen(
+                Project(name = "Hamburg Weekly #13", vods = vods), projectFolder, SaveState.Saved, {}, {},
+                vods = vods.map { labels.row(it, 7, now) },
+                thumbnails = colourBars,
+                downloads = vods.associate { it.id to DownloadStatus.of(it, live[it.id]) },
+                showCloseHint = vods.any { it.download == DownloadState.DOWNLOADING },
+                editorReady = Timeline.of(vods) != null,
+            )
+        }
+        snapshot(
+            outDir, "62-project-open-editor.png", thumbnails = 3, height = DOWNLOADS_HEIGHT,
+            content = editorProject(listOf(part1, part2, part3)),
+        )
+        val stillDownloading = part3.copy(download = DownloadState.DOWNLOADING, localFile = null, media = null)
+        snapshot(
+            outDir, "63-project-editor-waiting.png", thumbnails = 3, height = DOWNLOADS_HEIGHT,
+            content = editorProject(
+                listOf(part1, part2, stillDownloading),
+                live = mapOf(part3.id to LiveDownload.Running(DownloadProgress(1_271_000_000, 1_630_000_000, 12_582_912, 29))),
             ),
         )
     }
