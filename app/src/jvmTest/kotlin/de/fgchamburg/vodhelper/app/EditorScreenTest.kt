@@ -3,6 +3,7 @@ package de.fgchamburg.vodhelper.app
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
@@ -115,6 +116,8 @@ class EditorScreenTest {
         show()
         waitForIdle()
 
+        // The editor has the keys as soon as it opens, without a click.
+        onNodeWithTag("editor").assertIsFocused()
         onNodeWithTag("editor").performKeyInput {
             pressKey(Key.Spacebar)
             pressKey(Key.DirectionRight)
@@ -128,11 +131,14 @@ class EditorScreenTest {
         }
         assertEquals(listOf("toggle", "jump 5000", "jump -5000", "jump 30000", "jump -30000", "previous", "next"), calls)
 
-        // Clicking a button doesn't take the keys away from the editor.
+        // Clicking a button or the time bar doesn't take the keys away from the editor.
         calls.clear()
         onNodeWithText(PlayerMessages.FORWARD_5).performClick()
+        onNodeWithTag("time-bar").performTouchInput { click(center) }
+        onNodeWithTag("editor").assertIsFocused()
         onNodeWithTag("editor").performKeyInput { pressKey(Key.Spacebar) }
-        assertEquals(listOf("jump 5000", "toggle"), calls)
+        assertEquals("toggle", calls.last())
+        assertEquals("jump 5000", calls.first())
     }
 
     @Test
