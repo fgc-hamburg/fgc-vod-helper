@@ -1,6 +1,10 @@
 package de.fgchamburg.vodhelper.app
 
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,6 +23,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import de.fgchamburg.vodhelper.core.details.DetailsMessages
 import de.fgchamburg.vodhelper.core.marking.Edge
 import de.fgchamburg.vodhelper.core.marking.MarkMessages
 import de.fgchamburg.vodhelper.core.marking.MatchBlock
@@ -26,6 +31,9 @@ import de.fgchamburg.vodhelper.core.player.FrameRate
 import de.fgchamburg.vodhelper.core.player.PlaybackState
 import de.fgchamburg.vodhelper.core.player.PlayerMessages
 import de.fgchamburg.vodhelper.core.player.Timeline
+import de.fgchamburg.vodhelper.core.project.Match
+import de.fgchamburg.vodhelper.core.project.MatchDetails
+import de.fgchamburg.vodhelper.core.project.VodPosition
 import de.fgchamburg.vodhelper.core.player.TimelineVod
 import kotlin.math.abs
 import kotlin.test.Test
@@ -54,6 +62,8 @@ class EditorScreenTest {
         message: String? = null,
         canUndo: Boolean = true,
         edgeNear: (Long, Long) -> Pair<Int, Edge>? = { _, _ -> null },
+        matches: List<Match> = emptyList(),
+        detailsPanel: (@Composable (Modifier) -> Unit)? = null,
     ) = setContent {
         AppTheme {
             EditorScreen(
@@ -78,6 +88,9 @@ class EditorScreenTest {
                 edgeNear = edgeNear,
                 onEdgeDrag = { index, edge, global -> calls += "drag $index $edge $global" },
                 onEdgeDragEnd = { calls += "drag end" },
+                matches = matches,
+                onDetails = { calls += "details $it" },
+                detailsPanel = detailsPanel,
             )
         }
     }
@@ -275,5 +288,63 @@ class EditorScreenTest {
 
         assertEquals(1, calls.size, "calls: $calls")
         assertNear(600_000, seeks.single())
+    }
+
+    private val twoMatches = listOf(
+        Match(
+            VodPosition("1", 154_000), VodPosition("1", 300_000),
+            MatchDetails("Street Fighter 6", "Winners Final", "Alice", "Bob", "Ryu", "Ken"), startggSetId = "101",
+        ),
+        Match(VodPosition("2", 10_000), VodPosition("2", 100_000), MatchDetails(player1 = "Alice")),
+    )
+
+    @Test
+    fun `a match row shows its name and what is missing`() = runComposeUiTest {
+        show(blocks = two, matches = twoMatches)
+
+        onNodeWithTag("match-name-1", useUnmergedTree = true).assertTextEquals("Winners Final – Alice (Ryu) vs Bob (Ken)")
+        onNodeWithTag("missing-details-1", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("match-name-2", useUnmergedTree = true).assertTextEquals("Alice vs ?")
+        onNodeWithTag("missing-details-2", useUnmergedTree = true).assertTextEquals("Missing: game, round, player 1's characters, player 2, player 2's characters")
+    }
+
+    @Test
+    fun `a match without details has no name line`() = runComposeUiTest {
+        show(blocks = two, matches = twoMatches.map { it.copy(details = MatchDetails()) })
+
+        onNodeWithTag("match-name-1", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("missing-details-1", useUnmergedTree = true).assertTextEquals("Missing: game, round, player 1, player 1's characters, player 2, player 2's characters")
+    }
+
+    @Test
+    fun `details button opens the match's details`() = runComposeUiTest {
+        show(blocks = two, matches = twoMatches)
+
+        onNodeWithTag("details-2").assertTextEquals(DetailsMessages.DETAILS)
+        onNodeWithTag("details-2").performClick()
+
+        assertEquals(listOf("details 1"), calls)
+    }
+
+    @Test
+    fun `while details are open the panel replaces the list and keys are off`() = runComposeUiTest {
+        show(blocks = two, matches = twoMatches, detailsPanel = { Text("The details", it.testTag("details-panel")) })
+        waitForIdle()
+
+        onNodeWithTag("match-panel").assertDoesNotExist()
+        onNodeWithTag("details-panel").assertTextEquals("The details")
+        onNodeWithTag("editor").performKeyInput {
+            pressKey(Key.I)
+            pressKey(Key.O)
+            pressKey(Key.Spacebar)
+            pressKey(Key.DirectionRight)
+            pressKey(Key.Comma)
+            withKeyDown(Key.MetaLeft) { pressKey(Key.Z) }
+        }
+        assertEquals(emptyList(), calls)
+
+        // The player buttons still work.
+        onNodeWithText(PlayerMessages.PLAY).performClick()
+        assertEquals(listOf("toggle"), calls)
     }
 }

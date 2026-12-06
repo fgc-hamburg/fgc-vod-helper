@@ -40,12 +40,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import de.fgchamburg.vodhelper.app.player.VideoSurface
+import de.fgchamburg.vodhelper.core.details.DetailsMessages
+import de.fgchamburg.vodhelper.core.details.MatchDetailsEdits
+import de.fgchamburg.vodhelper.core.details.MatchName
 import de.fgchamburg.vodhelper.core.marking.Edge
 import de.fgchamburg.vodhelper.core.marking.MarkMessages
 import de.fgchamburg.vodhelper.core.marking.MatchBlock
 import de.fgchamburg.vodhelper.core.player.PlaybackState
 import de.fgchamburg.vodhelper.core.player.PlayerMessages
 import de.fgchamburg.vodhelper.core.player.Timeline
+import de.fgchamburg.vodhelper.core.project.Match
 
 /**
  * The player for the project's VODs played back to back, with one time bar for all of them, and the marked
@@ -74,6 +78,9 @@ fun EditorScreen(
     edgeNear: (globalMillis: Long, toleranceMillis: Long) -> Pair<Int, Edge>? = { _, _ -> null },
     onEdgeDrag: (index: Int, edge: Edge, globalMillis: Long) -> Unit = { _, _, _ -> },
     onEdgeDragEnd: () -> Unit = {},
+    matches: List<Match> = emptyList(),
+    onDetails: (index: Int) -> Unit = {},
+    detailsPanel: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { requester.requestFocus() }
@@ -85,7 +92,8 @@ fun EditorScreen(
             .focusRequester(requester)
             .focusable()
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // Keys go to the details fields while they're open.
+                if (detailsPanel != null || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val command = event.isCtrlPressed || event.isMetaPressed
                 when {
                     event.key == Key.Spacebar -> onTogglePlay()
@@ -108,11 +116,15 @@ fun EditorScreen(
         }
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             VideoSurface(frame, Modifier.weight(1f).fillMaxHeight())
-            MatchPanel(
-                blocks, state.positionMillis, pendingStart, markMessage, canUndo,
-                onMarkStart, onMarkEnd, onUndo, onDelete, onSeek, noFocus,
-                Modifier.width(PANEL_WIDTH).fillMaxHeight(),
-            )
+            if (detailsPanel != null) {
+                detailsPanel(Modifier.width(DETAILS_WIDTH).fillMaxHeight())
+            } else {
+                MatchPanel(
+                    blocks, matches, state.positionMillis, pendingStart, markMessage, canUndo,
+                    onMarkStart, onMarkEnd, onUndo, onDelete, onDetails, onSeek, noFocus,
+                    Modifier.width(PANEL_WIDTH).fillMaxHeight(),
+                )
+            }
         }
         TimeBar(
             timeline, state.positionMillis, onSeek, Modifier.fillMaxWidth(),
@@ -141,11 +153,16 @@ fun EditorScreen(
 }
 
 private val PANEL_WIDTH = 320.dp
+private val DETAILS_WIDTH = 640.dp
 
-/** The mark buttons, what the last mark said, and the list of matches. A row holding the playhead is highlighted. */
+/**
+ * The mark buttons, what the last mark said, and the list of matches with their names and what details they miss.
+ * A row holding the playhead is highlighted.
+ */
 @Composable
 private fun MatchPanel(
     blocks: List<MatchBlock>,
+    matches: List<Match>,
     positionMillis: Long,
     pendingStart: Long?,
     message: String?,
@@ -154,6 +171,7 @@ private fun MatchPanel(
     onMarkEnd: () -> Unit,
     onUndo: () -> Unit,
     onDelete: (Int) -> Unit,
+    onDetails: (Int) -> Unit,
     onSeek: (Long) -> Unit,
     noFocus: Modifier,
     modifier: Modifier,
@@ -187,11 +205,31 @@ private fun MatchPanel(
                     modifier = noFocus.fillMaxWidth().testTag("match-${block.number}").clickable { onSeek(block.startMillis) },
                 ) {
                     Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val details = matches.getOrNull(block.index)?.details
                         Column(Modifier.weight(1f)) {
                             val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                            details?.let(MatchName::of)?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("match-name-${block.number}"))
+                            }
                             Text(MarkMessages.title(block), style = MaterialTheme.typography.labelLarge)
                             Text(MarkMessages.span(block), style = mono)
                             Text(MarkMessages.length(block), style = mono)
+                            details?.let { DetailsMessages.missing(MatchDetailsEdits.missing(it)) }?.let {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    shape = MaterialTheme.shapes.extraSmall,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                ) {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp).testTag("missing-details-${block.number}"),
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(onClick = { onDetails(block.index) }, modifier = noFocus.testTag("details-${block.number}")) {
+                            Text(DetailsMessages.DETAILS)
                         }
                         TextButton(onClick = { onDelete(block.index) }, modifier = noFocus) { Text(MarkMessages.DELETE) }
                     }
