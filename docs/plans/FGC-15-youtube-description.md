@@ -17,7 +17,7 @@
 | 3 | The header is saved in the project | `AppRootTest.the description header is saved and the preview follows it` (stored `descriptionHeader`); field already in `project.json` since schema 1 (`ProjectJsonTest`) |
 | 4 | The app warns when YouTube won't show chapters: fewer than 3 matches, or a match under 10 seconds | `DescriptionBuilderTest.fewer than three matches warns`, `a match under ten seconds warns, ten seconds does not`, `no warnings with three long matches`; `DescriptionSectionTest.shows the warnings`; snapshot 91 |
 | 5 | The same project always gives exactly the same description | `DescriptionBuilderTest.the same project gives the same text, also after saving and loading` (build twice; encode/decode through `ProjectJson`, then build); `windows line breaks in the header become plain ones`; no clock, locale or unordered collection in the builder |
-| 6 | The user can preview and copy the description at any time | `DescriptionSectionTest.shows the whole description`, `copy puts the text on the clipboard and says so`; `AppRootTest...` (copy hands over the built text); snapshot 90 |
+| 6 | The user can preview and copy the description at any time | `DescriptionSectionTest.shows the whole description`, `copy says so only when the clipboard took the text`; `AppRootTest...` (copy hands over the built text); snapshot 90 |
 | — | Agent notes: pure function project → text; times from summed lengths of snapped matches; fixtures incl. hour boundary | `DescriptionBuilder.build(project)` in core, no Compose; checks 1, 2 |
 
 ## Approach
@@ -25,7 +25,7 @@
 ### Decisions
 
 1. **No model change.** `Project.descriptionHeader` exists since schema 1, so `PROJECT_SCHEMA_VERSION` stays 4. The header is saved exactly as typed (like the project name, via `saveChange`).
-2. **Which matches, in what order:** `project.matches` in list order (the editor keeps it in time bar order), leaving out a match whose start VOD isn't among `project.vods` or whose start and end are in different VODs, the same rule as `Marking.blocks`: the exporter can't cut those. A chapter's number is its place in `project.matches` + 1, the same "Match N" the editor shows.
+2. **Which matches, in what order:** `project.matches` in list order (the editor keeps it in time bar order), leaving out a match whose start VOD isn't among `project.vods`, whose start and end are in different VODs, or that doesn't end after it starts (only a hand-edited file), the same rule as `Marking.blocks`: the exporter can't cut those. A chapter's number is its place in `project.matches` + 1, the same "Match N" the editor shows.
 3. **Times:** a match's length is `end.millis − start.millis` (positions are saved already snapped to keyframes, so these are the exporter's cut points). Chapter k starts at the sum of the lengths of the chapters before it; the first is at 0.
 4. **Timestamp format**, per timestamp, whole seconds rounded **down** (a chapter never starts after its match): under one hour `m:ss` (`0:00`, `12:34`, `59:59`), from one hour `h:mm:ss` (`1:00:00`, `10:02:03`). This is the design's own example (`0:00`, `12:34`, `1:02:10` in one description); hours therefore only appear in videos an hour or longer. Rounding down keeps every chapter ≥ 10 s when its match is ≥ 10 s (⌊a+L⌋ − ⌊a⌋ ≥ L for whole-second L). Built with `padStart`, no `String.format` / locale.
 5. **Line name:** `MatchName.of(details)`, or `"Match N"` when a match has no details yet (FGC-14's list already flags what's missing).
@@ -97,7 +97,7 @@ Fixture: VODs `"a"` (2 h) and `"b"` (1 h); helper `match(vod, start, end, detail
 ### Task 2: Description section and wiring (app)
 
 Files: `TextCopier.kt`, `DescriptionSection.kt`, `ProjectScreen.kt`, `AppRoot.kt`; tests `DescriptionSectionTest.kt`, `AppRootTest.kt`.
-- `DescriptionSectionTest`: `shows the whole description` (preview node text = built text); `typing the header calls back`; `shows the warnings`; `copy puts the text on the clipboard and says so` (callback; "Copied" shown after click).
+- `DescriptionSectionTest`: `shows the whole description` (preview node text = built text); `typing the header calls back`; `shows the warnings`; `copy says so only when the clipboard took the text` (callback; "Copied" shown after click).
 - `AppRootTest.the description header is saved and the preview follows it`: open a project with three matches; type into `description-header`; stored `descriptionHeader` equals typed text; preview contains it; click Copy → fake `TextCopier` received `DescriptionBuilder.build(stored).text`.
 
 - [ ] `make check`. Commit `FGC-15: description section on the project screen`.
