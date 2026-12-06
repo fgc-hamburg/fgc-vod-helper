@@ -17,9 +17,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import de.fgchamburg.vodhelper.core.details.CharacterSuggestions
 import de.fgchamburg.vodhelper.core.details.DetailsMessages
@@ -73,9 +79,16 @@ private fun DetailFields(match: Match, characters: List<String>, onType: (MatchF
             val tag = field.serialName()
             val value = match.details.get(field)
             val typed = field in match.edited && match.startggSetId != null
+            // Kept here so the cursor stays where the user put it; a value set from outside (a suggestion, a pick)
+            // puts the cursor at its end.
+            var edit by remember(field) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+            val shown = if (edit.text == value) edit else TextFieldValue(value, TextRange(value.length))
             OutlinedTextField(
-                value = value,
-                onValueChange = { onType(field, it) },
+                value = shown,
+                onValueChange = {
+                    edit = it
+                    if (it.text != value) onType(field, it.text)
+                },
                 label = { Text(DetailsMessages.label(field)) },
                 singleLine = true,
                 supportingText = if (typed) ({ Text(DetailsMessages.TYPED_HINT) }) else null,

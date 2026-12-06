@@ -145,6 +145,22 @@ class MatchDetailsPanelTest {
     }
 
     @Test
+    fun `typing on after a suggestion adds to the end`() = runComposeUiTest {
+        var match by mutableStateOf(matches[1])
+        setContent {
+            AppTheme {
+                MatchDetailsPanel(2, 1, match, matches, event, "", {}, {}, { field, value -> match = MatchDetailsEdits.typed(match, field, value) }, {})
+            }
+        }
+
+        onNodeWithTag("field-characters1").performTextInput("Ryu/K")
+        onNodeWithTag("suggestion-characters1-Ken").performClick()
+        onNodeWithTag("field-characters1").performTextInput("/Ch")
+
+        assertEquals("Ryu/Ken/Ch", match.details.characters1)
+    }
+
+    @Test
     fun `typed fields say they're kept on refresh`() = runComposeUiTest {
         show(match = matches[0].copy(edited = listOf(MatchField.ROUND)))
 

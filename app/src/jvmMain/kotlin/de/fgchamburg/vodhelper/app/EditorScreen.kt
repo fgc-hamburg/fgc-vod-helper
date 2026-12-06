@@ -83,7 +83,9 @@ fun EditorScreen(
     detailsPanel: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val requester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { requester.requestFocus() }
+    // Also when the details close: their text fields took the focus, and the keys only reach a focused editor.
+    val detailsOpen = detailsPanel != null
+    LaunchedEffect(detailsOpen) { if (!detailsOpen) requester.requestFocus() }
     // Buttons never take focus, so the keys always reach the editor.
     val noFocus = Modifier.focusProperties { canFocus = false }
 

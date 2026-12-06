@@ -503,7 +503,16 @@ fun AppRoot(
                                                     project = project?.let { it.copy(startggEvent = event, matches = MatchDetailsEdits.refreshed(it.matches, event)) }
                                                     eventLink = event.url
                                                     saveChange(open) { it.copy(startggEvent = event, matches = MatchDetailsEdits.refreshed(it.matches, event)) }
-                                                    if (marking != null) marks = marks.copy(matches = MatchDetailsEdits.refreshed(marks.matches, event))
+                                                    if (marking != null) {
+                                                        // The editor opened meanwhile: its undo steps and a running drag
+                                                        // get the reloaded details too, so neither brings back old ones.
+                                                        fun refreshed(state: MarkState) = state.copy(
+                                                            matches = MatchDetailsEdits.refreshed(state.matches, event),
+                                                            undo = state.undo.map { MatchDetailsEdits.refreshed(it, event) },
+                                                        )
+                                                        marks = refreshed(marks)
+                                                        dragFrom = dragFrom?.let(::refreshed)
+                                                    }
                                                 }
                                                 is EventLoad.Failed -> {
                                                     eventError = result.message
@@ -598,7 +607,11 @@ fun AppRoot(
                                     onQueryChange = { setQuery = it },
                                     onPick = { setMarks(open, marks.picked(i, it)) },
                                     onType = { field, value -> setMarks(open, marks.typed(i, field, value)) },
-                                    onDone = { detailsIndex = null },
+                                    onDone = {
+                                        detailsIndex = null
+                                        // Typing after reopening is a new undo step.
+                                        marks = marks.copy(lastEdit = null)
+                                    },
                                     modifier = modifier,
                                 )
                             }

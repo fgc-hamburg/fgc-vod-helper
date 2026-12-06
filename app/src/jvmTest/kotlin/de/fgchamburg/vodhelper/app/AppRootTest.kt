@@ -1142,4 +1142,16 @@ class AppRootTest {
         onNodeWithText(MarkMessages.UNDO).performClick()
         waitUntil(timeoutMillis = 5_000) { storedMatches() == listOf(detailsMatch) }
     }
+
+    @Test
+    fun `the editor keys work again after the details are done`() = runComposeUiTest {
+        openDetails()
+        onNodeWithTag("field-player1").performTextInput("Alice")
+        onNodeWithTag("details-done").performClick()
+        waitForIdle()
+
+        onNodeWithTag("editor").performKeyInput { pressKey(Key.I) }
+
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("pending-start").fetchSemanticsNodes().isNotEmpty() }
+    }
 }
