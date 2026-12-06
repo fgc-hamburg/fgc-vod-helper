@@ -5,11 +5,15 @@ on:
   push:
     branches: [main]
 
+# A new push to a PR replaces its older run. Runs on main are never cancelled, so every merged
+# commit gets its own result instead of showing "cancelled" when the next merge lands.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # One job per OS checks and then packages, so each run waits for one macOS runner, not two:
+  # GitHub's macOS runners are scarce and a job that waits too long is dropped unstarted.
   check:
     name: check (${{ matrix.os }})
     strategy:
@@ -51,39 +55,6 @@ jobs:
         with:
           name: test-reports-${{ matrix.os }}
           path: '**/build/reports/tests/'
-
-  package:
-    name: package (${{ matrix.os }})
-    needs: check
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Cache bundled video tools
-        uses: actions/cache@v4
-        with:
-          path: ~/.gradle/caches/fgc-vod-helper/video-tools
-          key: video-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('buildSrc/src/main/kotlin/**/VideoToolPins.kt') }}
-
-      - name: Install make (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          command -v make || choco install make -y --no-progress
-          make --version | head -1
 
       - name: Package
         run: make package

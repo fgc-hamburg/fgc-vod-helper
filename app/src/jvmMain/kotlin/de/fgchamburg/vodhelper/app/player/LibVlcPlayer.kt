@@ -28,15 +28,22 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
     /** The newest frame. Frames replaced before they were drawn are freed by the garbage collector. */
     override val frames: StateFlow<ImageBitmap?> = _frames
 
-    /** How many times libVLC has shown a picture; while paused it shows the same one again now and then. */
+    /**
+     * How many different pictures libVLC has shown. While paused it shows the same picture again several times a
+     * second; those repeats aren't counted or published.
+     */
     @Volatile var frameCount: Long = 0
         private set
+
+    /** How many times libVLC has shown a picture, repeats included (a still scene shows the same picture again). */
+    @Volatile private var shownCount: Long = 0
 
     // Touched only on libVLC's video thread (setup, lock, display, cleanup run there one after another).
     private var buffer: Memory? = null
     private var width = 0
     private var height = 0
     private var bytes = ByteArray(0)
+    private var previous = ByteArray(0)
 
     // Kept in fields: JNA callbacks must stay reachable as long as libVLC may call them.
     private val setup = LibVlc.FormatCallback { _, chroma, widthPtr, heightPtr, pitches, lines ->
@@ -49,6 +56,7 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         width = w
         height = h
         bytes = ByteArray(w * 4 * h)
+        previous = ByteArray(0)
         // 32-byte aligned, as libVLC's video filters expect.
         buffer = Memory(w * 4L * h + 32).align(32) as Memory
         1
@@ -61,8 +69,14 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
     private val display = LibVlc.DisplayCallback { _, _ ->
         val source = buffer ?: return@DisplayCallback
         source.read(0, bytes, 0, bytes.size)
+        shownCount++
+        if (bytes.contentEquals(previous)) return@DisplayCallback
         val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+        // makeRaster copies the pixels, so the two arrays can swap roles.
         _frames.value = Image.makeRaster(info, bytes, width * 4).toComposeImageBitmap()
+        val shown = bytes
+        bytes = previous.takeIf { it.size == shown.size } ?: ByteArray(shown.size)
+        previous = shown
         frameCount++
     }
 
@@ -73,9 +87,7 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
 
     /**
      * libVLC ignores `:start-time` together with `:start-paused`, so the file starts playing and jumps to
-     * [offsetMillis] while playing. To open paused, it waits for a picture from there, pauses, and jumps to
-     * [offsetMillis] once more: jumping only after pausing can leave the file's first picture on screen.
-     * Blocks the calling (playback) thread for that; sound stays off until the picture is in place.
+     * [offsetMillis] while playing; to open paused, see [showPausedAt].
      */
     override fun open(file: String, offsetMillis: Long, play: Boolean) {
         vlc.libvlc_media_player_stop(player)
@@ -85,17 +97,28 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         } finally {
             vlc.libvlc_media_release(media)
         }
-        if (!play) vlc.libvlc_audio_set_mute(player, 1)
+        if (!play) return showPausedAt(offsetMillis)
         vlc.libvlc_media_player_play(player)
         waitForState(STATE_PLAYING)
         if (offsetMillis > 0) vlc.libvlc_media_player_set_time(player, offsetMillis)
-        if (!play) {
-            val shown = frameCount
-            waitUntil { frameCount > shown && (timeMillis ?: 0) >= offsetMillis - 100 }
-            pause()
-            vlc.libvlc_media_player_set_time(player, offsetMillis)
-            vlc.libvlc_audio_set_mute(player, 0)
-        }
+    }
+
+    /**
+     * Plays muted, jumps to [offsetMillis], waits for a picture from there, pauses, and jumps to [offsetMillis] once
+     * more, so the picture of that time is on screen. Jumping only while paused can leave an old picture on screen:
+     * right after opening, and now and then later on (libVLC 3 stops drawing paused jumps; playing briefly cures it).
+     * Blocks the calling (playback) thread for that; sound stays off until the picture is in place.
+     */
+    private fun showPausedAt(offsetMillis: Long) {
+        vlc.libvlc_audio_set_mute(player, 1)
+        vlc.libvlc_media_player_play(player)
+        waitForState(STATE_PLAYING)
+        vlc.libvlc_media_player_set_time(player, offsetMillis)
+        val shown = shownCount
+        waitUntil { shownCount > shown && (timeMillis ?: 0) >= offsetMillis - 100 }
+        pause()
+        vlc.libvlc_media_player_set_time(player, offsetMillis)
+        vlc.libvlc_audio_set_mute(player, 0)
     }
 
     /** Waits (at most [OPEN_TIMEOUT_NANOS]) until libVLC is in [state], has ended or failed. */
@@ -103,12 +126,14 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         vlc.libvlc_media_player_get_state(player).let { it == state || it == LibVlc.STATE_ENDED || it == LibVlc.STATE_ERROR }
     }
 
-    private fun waitUntil(done: () -> Boolean) {
-        val deadline = System.nanoTime() + OPEN_TIMEOUT_NANOS
+    /** False when [timeoutNanos] passed first. */
+    private fun waitUntil(timeoutNanos: Long = OPEN_TIMEOUT_NANOS, done: () -> Boolean): Boolean {
+        val deadline = System.nanoTime() + timeoutNanos
         while (!done()) {
-            if (System.nanoTime() > deadline) return
+            if (System.nanoTime() > deadline) return false
             Thread.sleep(5)
         }
+        return true
     }
 
     override fun play() = vlc.libvlc_media_player_set_pause(player, 0)
@@ -131,7 +156,16 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         }
     }
 
-    override fun seek(offsetMillis: Long) = vlc.libvlc_media_player_set_time(player, offsetMillis)
+    /**
+     * While paused, waits for the jump's picture. When none comes, the picture is set the slow way ([showPausedAt]);
+     * that also happens, harmlessly, when the jump lands on the picture already shown.
+     */
+    override fun seek(offsetMillis: Long) {
+        val paused = vlc.libvlc_media_player_get_state(player) == STATE_PAUSED
+        val shown = frameCount
+        vlc.libvlc_media_player_set_time(player, offsetMillis)
+        if (paused && !waitUntil(PAUSED_PICTURE_NANOS) { frameCount > shown }) showPausedAt(offsetMillis)
+    }
 
     override val timeMillis: Long?
         get() = vlc.libvlc_media_player_get_time(player).takeIf { it >= 0 }
@@ -150,6 +184,7 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         private const val STATE_PAUSED = 4
         private const val OPEN_TIMEOUT_NANOS = 3_000_000_000L
         private const val FRAMES_SETTLED_NANOS = 150_000_000L
+        private const val PAUSED_PICTURE_NANOS = 300_000_000L
 
         /** Fixed engine settings, so playback is the same on every machine (no user VLC settings). */
         val ARGS = listOf(

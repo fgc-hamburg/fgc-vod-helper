@@ -230,7 +230,8 @@ class BundledPlayerTest {
                 waitFor("playback to move") { position() > 300 + round * 900L }
                 Thread.sleep(300)
                 session.togglePlay()
-                waitFor("the pause") { !session.state.value.playing }
+                // The engine shows the paused picture again and again; pausing must not wait for that to stop.
+                waitFor("the pause", timeoutMillis = 2_000) { !session.state.value.playing }
                 val paused = position()
                 val shown = picture(session)
 
