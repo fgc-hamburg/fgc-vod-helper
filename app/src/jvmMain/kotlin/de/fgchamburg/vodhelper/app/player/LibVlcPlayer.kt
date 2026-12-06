@@ -92,8 +92,7 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         if (!play) {
             val shown = frameCount
             waitUntil { frameCount > shown && (timeMillis ?: 0) >= offsetMillis - 100 }
-            vlc.libvlc_media_player_set_pause(player, 1)
-            waitForState(STATE_PAUSED)
+            pause()
             vlc.libvlc_media_player_set_time(player, offsetMillis)
             vlc.libvlc_audio_set_mute(player, 0)
         }
@@ -114,7 +113,23 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
 
     override fun play() = vlc.libvlc_media_player_set_pause(player, 0)
 
-    override fun pause() = vlc.libvlc_media_player_set_pause(player, 1)
+    /**
+     * Returns once VLC has paused and its last decoded frames are on screen: a jump sent earlier is overtaken
+     * by those frames, and the picture ends up later than the time.
+     */
+    override fun pause() {
+        vlc.libvlc_media_player_set_pause(player, 1)
+        waitForState(STATE_PAUSED)
+        var shown = frameCount
+        var since = System.nanoTime()
+        waitUntil {
+            if (frameCount != shown) {
+                shown = frameCount
+                since = System.nanoTime()
+            }
+            System.nanoTime() - since > FRAMES_SETTLED_NANOS
+        }
+    }
 
     override fun seek(offsetMillis: Long) = vlc.libvlc_media_player_set_time(player, offsetMillis)
 
@@ -134,6 +149,7 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         private const val STATE_PLAYING = 3
         private const val STATE_PAUSED = 4
         private const val OPEN_TIMEOUT_NANOS = 3_000_000_000L
+        private const val FRAMES_SETTLED_NANOS = 150_000_000L
 
         /** Fixed engine settings, so playback is the same on every machine (no user VLC settings). */
         val ARGS = listOf(
