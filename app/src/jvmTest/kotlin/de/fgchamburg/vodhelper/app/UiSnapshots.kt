@@ -229,12 +229,12 @@ class UiSnapshots {
             url = eventUrl,
             name = "Hamburg Weekly #13 – Street Fighter 6",
             sets = listOf(
-                StartggSet("1", sf6.copy(round = "Winners Semi-Final", player1 = "Kestrel", player2 = "Mochi", characters1 = "Ryu", characters2 = "JP, Juri")),
+                StartggSet("1", sf6.copy(round = "Winners Semi-Final", player1 = "Kestrel", player2 = "Mochi", characters1 = "Ryu", characters2 = "JP/Juri")),
                 StartggSet("2", sf6.copy(round = "Winners Semi-Final", player1 = "Brasa", player2 = "Nordwind")),
                 StartggSet("3", sf6.copy(round = "Losers Semi-Final", player1 = "Mochi", player2 = "Lotte", characters1 = "Juri", characters2 = "Cammy")),
                 StartggSet("4", sf6.copy(round = "Winners Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu", characters2 = "")),
                 StartggSet("5", sf6.copy(round = "Losers Final", player1 = "Brasa", player2 = "Mochi", characters1 = "Marisa", characters2 = "Juri")),
-                StartggSet("6", sf6.copy(round = "Grand Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu, Ken", characters2 = "Marisa")),
+                StartggSet("6", sf6.copy(round = "Grand Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu/Ken", characters2 = "Marisa")),
             ),
         )
         fun eventProject(event: StartggEvent?, link: String, error: String?) =

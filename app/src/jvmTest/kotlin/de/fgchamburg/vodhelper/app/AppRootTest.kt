@@ -582,6 +582,7 @@ class AppRootTest {
             StartggSet("101", sf6.copy(round = "Winners Final", player1 = "Alice", player2 = "Bob", characters1 = "Ryu", characters2 = "Ken")),
             StartggSet("102", sf6.copy(round = "Losers Final", player1 = "Carol", player2 = "Dave")),
         ),
+        characters = listOf("Ken", "Ryu"),
     )
 
     private fun ComposeUiTest.openStoredProject(project: Project) {

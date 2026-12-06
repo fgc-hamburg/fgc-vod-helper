@@ -68,9 +68,10 @@ class StartggEventApiTest {
                     url = "https://www.start.gg/tournament/fgc-hamburg-weekly-13/event/street-fighter-6",
                     name = "FGC Hamburg Weekly #13 – Street Fighter 6",
                     sets = listOf(
-                        StartggSet("101", sf6.copy(round = "Winners Final", player1 = "Alice", player2 = "Bob", characters1 = "Ryu, Chun-Li", characters2 = "Ken")),
+                        StartggSet("101", sf6.copy(round = "Winners Final", player1 = "Alice", player2 = "Bob", characters1 = "Ryu/Chun-Li", characters2 = "Ken")),
                         StartggSet("preview_9_1_0", sf6.copy(round = "Losers Round 1", player1 = "Carol", player2 = "Dave")),
                     ),
+                    characters = listOf("Chun-Li", "Ken", "Ryu"),
                 ),
             ),
             StartggApi(twoPages).event("tok", slug),
@@ -143,6 +144,15 @@ class StartggEventApiTest {
         }
         val event = assertIs<EventResult.Loaded>(StartggApi(http).event("tok", slug)).event
         assertEquals("SF6", event.sets.single().details.game)
+    }
+
+    @Test
+    fun `the character list is distinct and sorted ignoring case`() = runTest {
+        val http = fake(event("""{"name":"SF6","characters":[{"id":1,"name":"ryu"},{"id":2,"name":"Ken"},{"id":3,"name":"Ryu"},{"id":4,"name":"Ken"},{"id":5,"name":"akuma"}]}""")) {
+            page(1, set("101", "Winners Final", "Alice", "Bob"))
+        }
+        val event = assertIs<EventResult.Loaded>(StartggApi(http).event("tok", slug)).event
+        assertEquals(listOf("akuma", "Ken", "Ryu", "ryu"), event.characters)
     }
 
     @Test

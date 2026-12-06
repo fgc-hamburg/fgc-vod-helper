@@ -29,7 +29,7 @@ internal fun SetNode.toStartggSet(game: String, characters: Map<String, String>)
             .filter { it.entrant?.id?.content == entrantId }
             .mapNotNull { pick -> pick.selectionValue?.let { characters[it.toString()] } }
             .distinct()
-            .joinToString(", ")
+            .joinToString("/")
     }
     return StartggSet(
         id = id.content,

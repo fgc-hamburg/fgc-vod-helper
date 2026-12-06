@@ -10,7 +10,7 @@ class StartggMessagesTest {
 
     @Test
     fun `match title shows round players and characters`() {
-        assertEquals("Winners Final – Alice (Ryu, Ken) vs Bob (Ken)", StartggMessages.matchTitle(full))
+        assertEquals("Winners Final – Alice (Ryu/Ken) vs Bob (Ken)", StartggMessages.matchTitle(full))
     }
 
     @Test
@@ -23,12 +23,17 @@ class StartggMessagesTest {
 
     @Test
     fun `match title without a round starts with the players`() {
-        assertEquals("Alice (Ryu, Ken) vs Bob (Ken)", StartggMessages.matchTitle(full.copy(round = "")))
+        assertEquals("Alice (Ryu/Ken) vs Bob (Ken)", StartggMessages.matchTitle(full.copy(round = "")))
     }
 
     @Test
     fun `match title shows a blank player as a question mark`() {
-        assertEquals("Winners Final – Alice (Ryu, Ken) vs ?", StartggMessages.matchTitle(full.copy(player2 = "", characters2 = "")))
+        assertEquals("Winners Final – Alice (Ryu/Ken) vs ?", StartggMessages.matchTitle(full.copy(player2 = "", characters2 = "")))
+    }
+
+    @Test
+    fun `match title without round or players is question marks`() {
+        assertEquals("? vs ?", StartggMessages.matchTitle(MatchDetails(game = "Street Fighter 6", characters1 = "Ryu")))
     }
 
     @Test
