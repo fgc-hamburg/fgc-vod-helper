@@ -26,7 +26,7 @@ import de.fgchamburg.vodhelper.core.description.DescriptionMessages
 
 /** The YouTube description: the header the user types, why YouTube wouldn't show chapters, and the whole text to copy. */
 @Composable
-fun DescriptionSection(header: String, description: Description, onHeaderChange: (String) -> Unit, onCopy: () -> Unit) {
+fun DescriptionSection(header: String, description: Description, onHeaderChange: (String) -> Unit, onCopy: () -> Boolean) {
     // "Copied" until the text changes.
     var copied by remember(description.text) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -60,10 +60,7 @@ fun DescriptionSection(header: String, description: Description, onHeaderChange:
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                onClick = {
-                    onCopy()
-                    copied = true
-                },
+                onClick = { copied = onCopy() },
                 modifier = Modifier.testTag("description-copy"),
             ) { Text(DescriptionMessages.COPY) }
             if (copied) Text(DescriptionMessages.COPIED, style = MaterialTheme.typography.bodyMedium)

@@ -20,11 +20,12 @@ object DescriptionBuilder {
     fun build(project: Project): Description {
         val vodIds = project.vods.map { it.id }.toSet()
         var at = 0L
-        // The same matches the exporter can cut: inside one picked VOD. Saved positions are already snapped,
-        // so the lengths are the exported ones.
+        // The same matches the exporter can cut: inside one picked VOD, ending after they start. Saved positions
+        // are already snapped, so the lengths are the exported ones.
         val chapters = project.matches.mapIndexedNotNull { i, match ->
             if (match.start.vodId !in vodIds || match.end.vodId != match.start.vodId) return@mapIndexedNotNull null
             val length = match.end.millis - match.start.millis
+            if (length <= 0) return@mapIndexedNotNull null
             Chapter(i + 1, at, length, MatchName.of(match.details) ?: "Match ${i + 1}").also { at += length }
         }
         val header = project.descriptionHeader.replace("\r\n", "\n").replace('\r', '\n').trimEnd()

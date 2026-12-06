@@ -190,7 +190,7 @@ class AppRootTest {
             AppRoot(
                 info, tools = null, accounts = accounts, settings = settings, projects = projects, pickFolder = picker,
                 saves = saves, openBrowser = browser, channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
-                copyText = { clipboard += it },
+                copyText = { clipboard.add(it) },
             )
         }
         waitForStatuses()

@@ -115,6 +115,8 @@ class DescriptionBuilderTest {
             match("a", 0, 60_000),
             match("a", 7_100_000, 50_000, endVod = "b"),
             match("b", 0, 30_000),
+            // Only a hand-edited file can end a match before its start.
+            match("b", 50_000, 45_000),
         )
 
         val chapters = DescriptionBuilder.build(p).chapters

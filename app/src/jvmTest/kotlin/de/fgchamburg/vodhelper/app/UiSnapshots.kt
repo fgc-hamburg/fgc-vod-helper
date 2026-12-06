@@ -481,7 +481,7 @@ class UiSnapshots {
             // The theme's surface stretches its child; the Box lets the section keep the project screen's width.
             Box {
                 Column(Modifier.padding(24.dp).width(640.dp)) {
-                    DescriptionSection(p.descriptionHeader, DescriptionBuilder.build(p), {}, {})
+                    DescriptionSection(p.descriptionHeader, DescriptionBuilder.build(p), {}, { true })
                 }
             }
         }

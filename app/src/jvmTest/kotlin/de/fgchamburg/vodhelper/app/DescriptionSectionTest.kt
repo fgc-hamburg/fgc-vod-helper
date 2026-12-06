@@ -1,6 +1,7 @@
 package de.fgchamburg.vodhelper.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,7 +25,7 @@ class DescriptionSectionTest {
 
     @Test
     fun `shows the whole description`() = runComposeUiTest {
-        setContent { DescriptionSection("Weekly #13", description, {}, {}) }
+        setContent { DescriptionSection("Weekly #13", description, {}, { true }) }
 
         onNodeWithTag("description-preview").assertTextEquals("Weekly #13\n\n0:00 Winners Final – Alice (Ryu) vs Bob (Ken)\n0:05 Match 2")
     }
@@ -32,7 +33,7 @@ class DescriptionSectionTest {
     @Test
     fun `typing the header calls back`() = runComposeUiTest {
         var typed: String? = null
-        setContent { DescriptionSection("", description, { typed = it }, {}) }
+        setContent { DescriptionSection("", description, { typed = it }, { true }) }
 
         onNodeWithTag("description-header").performTextInput("Weekly #14")
 
@@ -41,21 +42,31 @@ class DescriptionSectionTest {
 
     @Test
     fun `shows the warnings`() = runComposeUiTest {
-        setContent { DescriptionSection("Weekly #13", description, {}, {}) }
+        setContent { DescriptionSection("Weekly #13", description, {}, { true }) }
 
         onNodeWithTag("description-warning-0").assertTextEquals(DescriptionMessages.tooFewMatches(2))
         onNodeWithTag("description-warning-1").assertTextEquals(DescriptionMessages.tooShort(1, 5_000))
     }
 
     @Test
-    fun `copy calls back and says so`() = runComposeUiTest {
+    fun `copy says so only when the clipboard took the text`() = runComposeUiTest {
         var copies = 0
-        setContent { DescriptionSection("Weekly #13", description, {}, { copies++ }) }
-        assertEquals(0, onAllNodesWithText(DescriptionMessages.COPIED).fetchSemanticsNodes().size)
+        setContent {
+            DescriptionSection("Weekly #13", description, {}) {
+                copies++
+                copies > 1
+            }
+        }
 
         onNodeWithTag("description-copy").performClick()
 
+        // The clipboard refused the first copy.
         assertEquals(1, copies)
+        onAllNodesWithText(DescriptionMessages.COPIED).assertCountEquals(0)
+
+        onNodeWithTag("description-copy").performClick()
+
+        assertEquals(2, copies)
         onNodeWithText(DescriptionMessages.COPIED).assertExists()
     }
 }
