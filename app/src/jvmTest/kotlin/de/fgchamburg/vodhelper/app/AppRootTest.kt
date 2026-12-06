@@ -50,6 +50,8 @@ import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.Match
 import de.fgchamburg.vodhelper.core.project.MediaInfo
 import de.fgchamburg.vodhelper.core.project.MatchDetails
+import de.fgchamburg.vodhelper.core.project.MatchField
+import de.fgchamburg.vodhelper.core.details.DetailsMessages
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.StartggEvent
 import de.fgchamburg.vodhelper.core.project.StartggSet
@@ -616,7 +618,11 @@ class AppRootTest {
     fun `refresh reloads the matches and keeps match marks`() = runComposeUiTest {
         val marks = listOf(
             Match(VodPosition("v1", 10_000), VodPosition("v1", 600_000), loadedEvent.sets[0].details, startggSetId = "101"),
-            Match(VodPosition("v1", 700_000), VodPosition("v2", 50_000), MatchDetails(round = "Losers Final"), startggSetId = "102"),
+            // Player 2 was typed by hand.
+            Match(
+                VodPosition("v1", 700_000), VodPosition("v2", 50_000), MatchDetails(round = "Losers Final", player2 = "Dave (typed)"),
+                startggSetId = "102", edited = listOf(MatchField.PLAYER2),
+            ),
         )
         openStoredProject(Project(name = "Weekly", startggEvent = loadedEvent, matches = marks))
         onNodeWithTag("missing-characters-102").assertExists()
@@ -626,7 +632,10 @@ class AppRootTest {
 
         val fixed = loadedEvent.sets[1].copy(details = loadedEvent.sets[1].details.copy(player2 = "Dan", characters1 = "Ken", characters2 = "Ryu"))
         waitUntil(timeoutMillis = 5_000) { projects.projects["/p/Weekly"]?.startggEvent?.sets?.getOrNull(1) == fixed }
-        assertEquals(marks, projects.projects["/p/Weekly"]?.matches)
+        saves.awaitIdle()
+        // Same positions; match 2 takes the fixed set's fields except the one typed by hand.
+        val refreshed = listOf(marks[0], marks[1].copy(details = fixed.details.copy(player2 = "Dave (typed)")))
+        assertEquals(refreshed, projects.projects["/p/Weekly"]?.matches)
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("missing-characters-102").fetchSemanticsNodes().isEmpty() }
         onNodeWithText("Losers Final – Carol (Ken) vs Dan (Ryu)").assertExists()
     }
@@ -1089,5 +1098,48 @@ class AppRootTest {
         onNodeWithTag("pending-start").assertExists()
         onNodeWithText(MarkMessages.UNDO).performClick()
         waitUntil(timeoutMillis = 5_000) { saves.awaitIdle(); projects.projects["/p/Weekly"]!!.matches == listOf(match) }
+    }
+
+    private val detailsMatch = Match(VodPosition(editorProject.vods[0].id, 4_000), VodPosition(editorProject.vods[0].id, 36_000))
+
+    private fun ComposeUiTest.openDetails() {
+        openForEditor(project = editorProject.copy(startggEvent = loadedEvent, matches = listOf(detailsMatch))) { FakeVideoPlayer() }
+        onNodeWithText(PlayerMessages.OPEN_EDITOR).performClick()
+        waitForText("Match 1 · VOD 1")
+        onNodeWithTag("details-1").performClick()
+    }
+
+    private fun storedMatches() = run { saves.awaitIdle(); projects.projects["/p/Weekly"]?.matches }
+
+    @Test
+    fun `picking a start gg match fills the details and saves them`() = runComposeUiTest {
+        openDetails()
+
+        onNodeWithTag("set-search").performTextInput("carol")
+        onNodeWithTag("pick-101").assertDoesNotExist()
+        onNodeWithTag("pick-102").performClick()
+
+        assertEquals(listOf(detailsMatch.copy(details = loadedEvent.sets[1].details, startggSetId = "102")), storedMatches())
+        onNodeWithTag("details-done").performClick()
+        onNodeWithTag("match-name-1", useUnmergedTree = true).assertTextEquals("Losers Final – Carol vs Dave")
+        onNodeWithTag("missing-details-1", useUnmergedTree = true)
+            .assertTextEquals(DetailsMessages.missing(listOf(MatchField.CHARACTERS1, MatchField.CHARACTERS2))!!)
+    }
+
+    @Test
+    fun `typing a detail saves it`() = runComposeUiTest {
+        openDetails()
+
+        // Key by key, as the user types.
+        listOf("R", "y", "u").forEach { onNodeWithTag("field-characters1").performTextInput(it) }
+
+        val typed = storedMatches()!!.single()
+        assertEquals("Ryu", typed.details.characters1)
+        assertEquals(listOf(MatchField.CHARACTERS1), typed.edited)
+
+        // The whole typing is one undo step.
+        onNodeWithTag("details-done").performClick()
+        onNodeWithText(MarkMessages.UNDO).performClick()
+        waitUntil(timeoutMillis = 5_000) { storedMatches() == listOf(detailsMatch) }
     }
 }

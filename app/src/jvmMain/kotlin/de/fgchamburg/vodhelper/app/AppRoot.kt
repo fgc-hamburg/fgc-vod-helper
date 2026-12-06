@@ -18,6 +18,9 @@ import de.fgchamburg.vodhelper.core.accounts.AccountAction
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.accounts.Accounts
+import de.fgchamburg.vodhelper.core.details.MatchDetailsEdits
+import de.fgchamburg.vodhelper.core.details.picked
+import de.fgchamburg.vodhelper.core.details.typed
 import de.fgchamburg.vodhelper.core.download.DiskCheck
 import de.fgchamburg.vodhelper.core.download.DiskEstimate
 import de.fgchamburg.vodhelper.core.download.DiskSpace
@@ -133,6 +136,9 @@ fun AppRoot(
     var marks by remember { mutableStateOf(MarkState(emptyList())) }
     // The marks when an edge drag began; the drag is saved (and becomes one undo step) on release.
     var dragFrom by remember { mutableStateOf<MarkState?>(null) }
+    // The match whose details panel is open in the editor, and that panel's start.gg search.
+    var detailsIndex by remember { mutableStateOf<Int?>(null) }
+    var setQuery by remember { mutableStateOf("") }
     val startgg = accounts.filterIsInstance<StartggAccount>().firstOrNull()
     val scope = rememberCoroutineScope()
 
@@ -163,6 +169,8 @@ fun AppRoot(
         marking = null
         marks = MarkState(emptyList())
         dragFrom = null
+        detailsIndex = null
+        setQuery = ""
     }
 
     // Shows [next] and, if its matches changed, saves them. Ignored during an edge drag: the drag's release would
@@ -489,10 +497,13 @@ fun AppRoot(
                                             eventLoading = false
                                             when (result) {
                                                 is EventLoad.Loaded -> {
-                                                    // Only the event is replaced; the match marks stay as they are.
-                                                    project = project?.copy(startggEvent = result.event)
-                                                    eventLink = result.event.url
-                                                    saveChange(open) { it.copy(startggEvent = result.event) }
+                                                    // Match marks stay where they are; their details take the reloaded
+                                                    // values, except fields typed by hand.
+                                                    val event = result.event
+                                                    project = project?.let { it.copy(startggEvent = event, matches = MatchDetailsEdits.refreshed(it.matches, event)) }
+                                                    eventLink = event.url
+                                                    saveChange(open) { it.copy(startggEvent = event, matches = MatchDetailsEdits.refreshed(it.matches, event)) }
+                                                    if (marking != null) marks = marks.copy(matches = MatchDetailsEdits.refreshed(marks.matches, event))
                                                 }
                                                 is EventLoad.Failed -> {
                                                     eventError = result.message
@@ -573,6 +584,23 @@ fun AppRoot(
                             if (from != null && marks.matches != from.matches) {
                                 project = project?.copy(matches = marks.matches)
                                 saveChange(open) { it.copy(matches = marks.matches) }
+                            }
+                        },
+                        matches = marks.matches,
+                        onDetails = {
+                            detailsIndex = it
+                            setQuery = ""
+                        },
+                        detailsPanel = detailsIndex?.takeIf { it in marks.matches.indices }?.let { i ->
+                            { modifier ->
+                                MatchDetailsPanel(
+                                    i + 1, i, marks.matches[i], marks.matches, current.startggEvent, setQuery,
+                                    onQueryChange = { setQuery = it },
+                                    onPick = { setMarks(open, marks.picked(i, it)) },
+                                    onType = { field, value -> setMarks(open, marks.typed(i, field, value)) },
+                                    onDone = { detailsIndex = null },
+                                    modifier = modifier,
+                                )
                             }
                         },
                     )
