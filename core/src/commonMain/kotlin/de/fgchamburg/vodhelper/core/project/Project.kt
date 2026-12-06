@@ -3,7 +3,7 @@ package de.fgchamburg.vodhelper.core.project
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-const val PROJECT_SCHEMA_VERSION = 3
+const val PROJECT_SCHEMA_VERSION = 4
 
 /** Everything kept in a project's project.json. Property order is the order written to the file. */
 @Serializable
@@ -56,8 +56,14 @@ data class VideoSettings(val codec: String, val width: Int, val height: Int, val
 @Serializable
 data class AudioSettings(val codec: String, val sampleRate: Int, val channels: Int)
 
+/** [characters]: the event game's character names, for autocomplete offline. Added in schema 4. */
 @Serializable
-data class StartggEvent(val url: String, val name: String, val sets: List<StartggSet> = emptyList())
+data class StartggEvent(
+    val url: String,
+    val name: String,
+    val sets: List<StartggSet> = emptyList(),
+    val characters: List<String> = emptyList(),
+)
 
 @Serializable
 data class StartggSet(val id: String, val details: MatchDetails)
@@ -72,16 +78,47 @@ data class MatchDetails(
     val characters2: String = "",
 )
 
+/** One field of [MatchDetails]; the declaration order is the order fields are listed in. Added in schema 4. */
+@Serializable
+enum class MatchField {
+    @SerialName("game") GAME,
+    @SerialName("round") ROUND,
+    @SerialName("player1") PLAYER1,
+    @SerialName("characters1") CHARACTERS1,
+    @SerialName("player2") PLAYER2,
+    @SerialName("characters2") CHARACTERS2,
+}
+
+fun MatchDetails.get(field: MatchField): String = when (field) {
+    MatchField.GAME -> game
+    MatchField.ROUND -> round
+    MatchField.PLAYER1 -> player1
+    MatchField.CHARACTERS1 -> characters1
+    MatchField.PLAYER2 -> player2
+    MatchField.CHARACTERS2 -> characters2
+}
+
+fun MatchDetails.with(field: MatchField, value: String): MatchDetails = when (field) {
+    MatchField.GAME -> copy(game = value)
+    MatchField.ROUND -> copy(round = value)
+    MatchField.PLAYER1 -> copy(player1 = value)
+    MatchField.CHARACTERS1 -> copy(characters1 = value)
+    MatchField.PLAYER2 -> copy(player2 = value)
+    MatchField.CHARACTERS2 -> copy(characters2 = value)
+}
+
 /** A point in a VOD, in whole milliseconds so it round-trips exactly. */
 @Serializable
 data class VodPosition(val vodId: String, val millis: Long)
 
+/** [edited]: the fields typed by hand, which a start.gg refresh keeps; distinct, in [MatchField] order. Added in schema 4. */
 @Serializable
 data class Match(
     val start: VodPosition,
     val end: VodPosition,
     val details: MatchDetails = MatchDetails(),
     val startggSetId: String? = null,
+    val edited: List<MatchField> = emptyList(),
 )
 
 @Serializable
