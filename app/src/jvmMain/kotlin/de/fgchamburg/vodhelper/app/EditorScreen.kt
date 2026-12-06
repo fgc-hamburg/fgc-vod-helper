@@ -204,9 +204,10 @@ private fun MatchPanel(
                     shape = MaterialTheme.shapes.small,
                     modifier = noFocus.fillMaxWidth().testTag("match-${block.number}").clickable { onSeek(block.startMillis) },
                 ) {
-                    Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // The buttons get their own line, so the times keep the whole width of the narrow panel.
+                    Column(Modifier.padding(start = 12.dp, top = 6.dp, end = 4.dp)) {
                         val details = matches.getOrNull(block.index)?.details
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.padding(end = 8.dp)) {
                             val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                             details?.let(MatchName::of)?.let {
                                 Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("match-name-${block.number}"))
@@ -228,10 +229,12 @@ private fun MatchPanel(
                                 }
                             }
                         }
-                        TextButton(onClick = { onDetails(block.index) }, modifier = noFocus.testTag("details-${block.number}")) {
-                            Text(DetailsMessages.DETAILS)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { onDetails(block.index) }, modifier = noFocus.testTag("details-${block.number}")) {
+                                Text(DetailsMessages.DETAILS)
+                            }
+                            TextButton(onClick = { onDelete(block.index) }, modifier = noFocus) { Text(MarkMessages.DELETE) }
                         }
-                        TextButton(onClick = { onDelete(block.index) }, modifier = noFocus) { Text(MarkMessages.DELETE) }
                     }
                 }
             }
