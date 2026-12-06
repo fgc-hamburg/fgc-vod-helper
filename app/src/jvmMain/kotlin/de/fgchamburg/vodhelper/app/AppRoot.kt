@@ -18,6 +18,7 @@ import de.fgchamburg.vodhelper.core.accounts.AccountAction
 import de.fgchamburg.vodhelper.core.accounts.AccountKind
 import de.fgchamburg.vodhelper.core.accounts.AccountStatus
 import de.fgchamburg.vodhelper.core.accounts.Accounts
+import de.fgchamburg.vodhelper.core.description.DescriptionBuilder
 import de.fgchamburg.vodhelper.core.details.MatchDetailsEdits
 import de.fgchamburg.vodhelper.core.details.picked
 import de.fgchamburg.vodhelper.core.details.typed
@@ -100,6 +101,7 @@ fun AppRoot(
     newPlayer: (() -> VideoPlayer)? = null,
     // A downloaded VOD's keyframes in microseconds, read or rebuilt (blocking); null when they can't be found.
     keyframes: (folder: String, vod: TimelineVod) -> List<Long>? = { _, _ -> null },
+    copyText: TextCopier = SystemTextCopier,
 ) {
     val initialSettings = remember { settings.load() }
     var screen by remember { mutableStateOf(if (initialSettings.setupDone) Screen.HOME else Screen.SETUP) }
@@ -551,6 +553,19 @@ fun AppRoot(
                         editorReady = Timeline.of(current.vods) != null,
                         onOpenEditor = { openEditor(open, current) },
                         editorNotice = editorNotice,
+                        descriptionSection = {
+                            val description = DescriptionBuilder.build(current)
+                            DescriptionSection(
+                                header = current.descriptionHeader,
+                                description = description,
+                                onHeaderChange = { header ->
+                                    // The text field follows the keys at once; the save is queued right now.
+                                    project = project?.copy(descriptionHeader = header)
+                                    saveChange(open) { it.copy(descriptionHeader = header) }
+                                },
+                                onCopy = { copyText.copy(description.text) },
+                            )
+                        },
                     )
                 }
             }

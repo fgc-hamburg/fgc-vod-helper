@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.fgchamburg.vodhelper.core.AppInfo
 import de.fgchamburg.vodhelper.core.Clock
@@ -52,6 +53,7 @@ import de.fgchamburg.vodhelper.core.project.MediaInfo
 import de.fgchamburg.vodhelper.core.project.MatchDetails
 import de.fgchamburg.vodhelper.core.project.MatchField
 import de.fgchamburg.vodhelper.core.details.DetailsMessages
+import de.fgchamburg.vodhelper.core.description.DescriptionBuilder
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.StartggEvent
 import de.fgchamburg.vodhelper.core.project.StartggSet
@@ -171,6 +173,7 @@ class AppRootTest {
     private val projects = InMemoryProjectStore()
     private val picker = FolderPicker { _, _ -> "/projects" }
     private val saves = SaveQueue()
+    private val clipboard = mutableListOf<String>()
     private val v1 = Vod("1", "Weekly pt 1", "2026-11-14T09:00:00Z", 3_600_000, "https://t/1.jpg")
     private val v2 = Vod("2", "Last week", "2026-11-07T18:00:00Z", 2_710_000, "")
     private val v3 = Vod("3", "Weekly pt 3", "2026-11-14T13:00:05Z", 7_503_000, "https://t/3.jpg")
@@ -187,6 +190,7 @@ class AppRootTest {
             AppRoot(
                 info, tools = null, accounts = accounts, settings = settings, projects = projects, pickFolder = picker,
                 saves = saves, openBrowser = browser, channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
+                copyText = { clipboard += it },
             )
         }
         waitForStatuses()
@@ -638,6 +642,31 @@ class AppRootTest {
         assertEquals(refreshed, projects.projects["/p/Weekly"]?.matches)
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("missing-characters-102").fetchSemanticsNodes().isEmpty() }
         onNodeWithText("Losers Final – Carol (Ken) vs Dan (Ryu)").assertExists()
+    }
+
+    @Test
+    fun `the description header is saved and the preview follows it`() = runComposeUiTest {
+        val vod = v3.copy(download = DownloadState.DONE)
+        val matches = listOf(
+            Match(VodPosition("3", 10_000), VodPosition("3", 764_500), loadedEvent.sets[0].details, startggSetId = "101"),
+            Match(VodPosition("3", 800_000), VodPosition("3", 861_000)),
+            Match(VodPosition("3", 900_000), VodPosition("3", 960_000)),
+        )
+        openStoredProject(Project(name = "Weekly", vods = listOf(vod), matches = matches))
+
+        onNodeWithTag("description-header").performScrollTo().performTextInput("Weekly #13")
+
+        saves.awaitIdle()
+        val stored = projects.projects["/p/Weekly"]!!
+        assertEquals("Weekly #13", stored.descriptionHeader)
+        val text = "Weekly #13\n\n0:00 Winners Final – Alice (Ryu) vs Bob (Ken)\n12:34 Match 2\n13:35 Match 3\n"
+        assertEquals(text, DescriptionBuilder.build(stored).text)
+        onNodeWithTag("description-preview").assertTextEquals(text.removeSuffix("\n"))
+        onAllNodesWithTag("description-warning-0").assertCountEquals(0)
+
+        onNodeWithTag("description-copy").performScrollTo().performClick()
+
+        assertEquals(listOf(text), clipboard)
     }
 
     @Test
