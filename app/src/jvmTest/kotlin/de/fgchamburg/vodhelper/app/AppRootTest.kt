@@ -99,6 +99,12 @@ import de.fgchamburg.vodhelper.core.export.ExportResult
 import de.fgchamburg.vodhelper.core.export.VideoExport
 import de.fgchamburg.vodhelper.core.project.ExportRecord
 import de.fgchamburg.vodhelper.core.project.ToolVersion
+import de.fgchamburg.vodhelper.core.project.UploadRecord
+import de.fgchamburg.vodhelper.core.project.Visibility
+import de.fgchamburg.vodhelper.core.youtube.UploadMessages
+import de.fgchamburg.vodhelper.core.youtube.UploadProgress
+import de.fgchamburg.vodhelper.core.youtube.UploadResult
+import de.fgchamburg.vodhelper.core.youtube.VideoUpload
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -1194,14 +1200,20 @@ class AppRootTest {
     private val exportRequests: MutableList<ExportRequest> = CopyOnWriteArrayList()
     private val shown = mutableListOf<String>()
 
-    private fun ComposeUiTest.openForExport(project: Project, export: VideoExport, tools: VideoToolsReport = readyTools) {
+    private fun ComposeUiTest.openForExport(
+        project: Project,
+        export: VideoExport,
+        tools: VideoToolsReport = readyTools,
+        upload: VideoUpload? = null,
+        accounts: List<Account> = this@AppRootTest.accounts,
+    ) {
         readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
         projects.projects["/p/Weekly"] = project
         setContent {
             AppRoot(
                 info, tools, accounts, settings, projects, FolderPicker { _, _ -> "/videos" }, saves, browser,
                 channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
-                export = export, openFolder = { shown += it },
+                export = export, openFolder = { shown += it }, upload = upload,
             )
         }
         waitForStatuses()
@@ -1287,5 +1299,180 @@ class AppRootTest {
 
         onNodeWithTag("export-save").performScrollTo().assertIsNotEnabled()
         onNodeWithTag("export-blocked").assertTextEquals(ExportMessages.NOTHING_TO_EXPORT)
+    }
+
+    private val uploads: MutableList<UploadRecord> = CopyOnWriteArrayList()
+
+    private val exportsWeekly = VideoExport { request, _ ->
+        exportRequests += request
+        ExportResult.Done("/videos/Weekly.mp4", "/videos/Weekly-description.txt", 60_000, 1, emptyList())
+    }
+
+    private fun storedProject() = run { saves.awaitIdle(); projects.projects["/p/Weekly"]!! }
+
+    private fun ComposeUiTest.waitForTag(tag: String) =
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    private val unfinished = UploadRecord("/videos/Weekly.mp4", "/videos/Weekly-description.txt", "Weekly", sessionUrl = "https://up/s1")
+
+    @Test
+    fun `upload exports to the picked folder then uploads privately and links to studio`() = runComposeUiTest {
+        connect(AccountKind.YOUTUBE, "FGC Hamburg")
+        var storedAfterSession: String? = null
+        openForExport(exportable, exportsWeekly, upload = VideoUpload { record, onSession, onProgress ->
+            uploads += record
+            onSession("https://up/s1")
+            storedAfterSession = projects.projects["/p/Weekly"]?.upload?.sessionUrl
+            onProgress(UploadProgress(10, 20))
+            UploadResult.Done("vid1")
+        })
+
+        onNodeWithTag("export-upload").performScrollTo().performClick()
+
+        waitForTag("upload-studio")
+        assertEquals("/videos", exportRequests.single().outputFolder)
+        assertEquals(UploadRecord("/videos/Weekly.mp4", "/videos/Weekly-description.txt", "Weekly", Visibility.PRIVATE), uploads.single())
+        assertEquals("https://up/s1", storedAfterSession)
+        val stored = storedProject()
+        assertEquals(unfinished.copy(videoId = "vid1"), stored.upload)
+        assertEquals(ExportRecord("/videos/Weekly.mp4", 60_000), stored.lastExport)
+        onNodeWithTag("export-message").assertTextEquals(UploadMessages.done("Weekly", Visibility.PRIVATE))
+        onNodeWithTag("export-show").assertExists()
+        onNodeWithTag("upload-studio").performScrollTo().performClick()
+        assertEquals("https://studio.youtube.com/video/vid1/edit", opened.last())
+    }
+
+    @Test
+    fun `the chosen visibility is sent`() = runComposeUiTest {
+        connect(AccountKind.YOUTUBE, "FGC Hamburg")
+        openForExport(exportable, exportsWeekly, upload = VideoUpload { record, _, _ ->
+            uploads += record
+            UploadResult.Done("vid1")
+        })
+
+        onNodeWithTag("visibility-unlisted").performScrollTo().performClick()
+        onNodeWithTag("export-upload").performScrollTo().performClick()
+
+        waitForTag("upload-studio")
+        assertEquals(Visibility.UNLISTED, uploads.single().visibility)
+        onNodeWithTag("export-message").assertTextEquals(UploadMessages.done("Weekly", Visibility.UNLISTED))
+    }
+
+    @Test
+    fun `upload asks to connect youtube first`() = runComposeUiTest {
+        openForExport(exportable, exportsWeekly, upload = VideoUpload { record, _, _ ->
+            uploads += record
+            UploadResult.Done("vid1")
+        })
+
+        onNodeWithTag("export-upload").performScrollTo().performClick()
+
+        onNodeWithTag("export-message").assertTextEquals(UploadMessages.CONNECT_FIRST)
+        waitUntil(timeoutMillis = 10_000) { opened.any { it.startsWith(YoutubeAuth.AUTH_URL) } }
+        assertEquals(emptyList(), exportRequests)
+        assertEquals(emptyList(), uploads)
+    }
+
+    @Test
+    fun `upload is not offered without google keys`() = runComposeUiTest {
+        val noGoogle = Accounts.create(AppInfo.from("1.2.3", twitchClientId = "x"), store, TwitchAuth("cid", fakeHttp, Clock { 1_000 }), StartggApi(fakeHttp))
+        openForExport(exportable, exportsWeekly, upload = VideoUpload { _, _, _ -> UploadResult.Done("vid1") }, accounts = noGoogle)
+
+        onNodeWithTag("export-upload").performScrollTo().assertIsNotEnabled()
+        onNodeWithTag("upload-blocked").assertTextEquals(UploadMessages.NOT_AVAILABLE)
+    }
+
+    @Test
+    fun `an unfinished upload resumes after reopening the project`() = runComposeUiTest {
+        connect(AccountKind.YOUTUBE, "FGC Hamburg")
+        openForExport(exportable.copy(upload = unfinished), exportsWeekly, upload = VideoUpload { record, _, _ ->
+            uploads += record
+            UploadResult.Done("vid1")
+        })
+
+        onNodeWithTag("export-message").assertTextEquals(UploadMessages.notFinished("Weekly"))
+        onNodeWithTag("upload-resume").performScrollTo().performClick()
+
+        waitForTag("upload-studio")
+        assertEquals(unfinished, uploads.single())
+        assertEquals(emptyList(), exportRequests)
+        assertEquals(unfinished.copy(videoId = "vid1"), storedProject().upload)
+    }
+
+    @Test
+    fun `pause stops the upload and keeps it resumable`() = runComposeUiTest {
+        connect(AccountKind.YOUTUBE, "FGC Hamburg")
+        var cancelled = false
+        openForExport(exportable, exportsWeekly, upload = VideoUpload { _, onSession, _ ->
+            onSession("https://up/s1")
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        })
+
+        onNodeWithTag("export-upload").performScrollTo().performClick()
+        waitForTag("upload-pause")
+        onNodeWithTag("upload-step").assertTextEquals(UploadMessages.STARTING)
+        onNodeWithTag("upload-pause").performScrollTo().performClick()
+
+        waitForTag("upload-resume")
+        onNodeWithTag("export-message").assertTextEquals(UploadMessages.PAUSED)
+        waitUntil(timeoutMillis = 5_000) { cancelled }
+        assertEquals("https://up/s1", storedProject().upload?.sessionUrl)
+    }
+
+    @Test
+    fun `quota exceeded says so and can resume later`() = runComposeUiTest {
+        connect(AccountKind.YOUTUBE, "FGC Hamburg")
+        openForExport(exportable, exportsWeekly, upload = VideoUpload { _, onSession, _ ->
+            onSession("https://up/s1")
+            UploadResult.Stopped(UploadMessages.QUOTA_EXCEEDED)
+        })
+
+        onNodeWithTag("export-upload").performScrollTo().performClick()
+
+        waitForTag("upload-resume")
+        onNodeWithTag("export-message").assertTextEquals(UploadMessages.QUOTA_EXCEEDED)
+        onNodeWithTag("upload-discard").assertExists()
+        assertEquals(unfinished, storedProject().upload)
+    }
+
+    @Test
+    fun `a title youtube refuses is caught before export`() = runComposeUiTest {
+        connect(AccountKind.YOUTUBE, "FGC Hamburg")
+        openForExport(exportable.copy(exportTitle = "Weekly <13>"), exportsWeekly, upload = VideoUpload { record, _, _ ->
+            uploads += record
+            UploadResult.Done("vid1")
+        })
+
+        onNodeWithTag("export-upload").performScrollTo().performClick()
+
+        onNodeWithTag("export-message").assertTextEquals(UploadMessages.TITLE_ANGLE_BRACKETS)
+        assertEquals(emptyList(), exportRequests)
+        assertEquals(emptyList(), uploads)
+    }
+
+    @Test
+    fun `discard forgets the upload`() = runComposeUiTest {
+        openForExport(exportable.copy(upload = unfinished), exportsWeekly, upload = VideoUpload { _, _, _ -> UploadResult.Done("vid1") })
+
+        onNodeWithTag("upload-discard").performScrollTo().performClick()
+
+        onAllNodesWithTag("upload-resume").assertCountEquals(0)
+        assertNull(storedProject().upload)
+    }
+
+    @Test
+    fun `saving locally over the uploaded video forgets its upload`() = runComposeUiTest {
+        openForExport(exportable.copy(upload = unfinished.copy(videoId = "vid1")), exportsWeekly, upload = VideoUpload { _, _, _ -> UploadResult.Done("vid2") })
+        onNodeWithTag("upload-studio").assertExists()
+
+        onNodeWithTag("export-save").performScrollTo().performClick()
+
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("upload-studio").fetchSemanticsNodes().isEmpty() }
+        onNodeWithTag("export-message").assertTextEquals(ExportMessages.done("Weekly.mp4", 60_000, 1))
+        assertNull(storedProject().upload)
     }
 }

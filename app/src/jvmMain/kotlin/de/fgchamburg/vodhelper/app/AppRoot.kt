@@ -31,6 +31,7 @@ import de.fgchamburg.vodhelper.core.download.DownloadQueue
 import de.fgchamburg.vodhelper.core.download.DownloadStatus
 import de.fgchamburg.vodhelper.core.download.VodFetcher
 import de.fgchamburg.vodhelper.core.export.ExportMessages
+import de.fgchamburg.vodhelper.core.export.ExportNames
 import de.fgchamburg.vodhelper.core.export.ExportPlanner
 import de.fgchamburg.vodhelper.core.export.ExportProgress
 import de.fgchamburg.vodhelper.core.project.ExportRecord
@@ -53,6 +54,8 @@ import de.fgchamburg.vodhelper.core.project.ProjectSession
 import de.fgchamburg.vodhelper.core.project.ProjectStore
 import de.fgchamburg.vodhelper.core.project.SaveState
 import de.fgchamburg.vodhelper.core.project.ToolVersion
+import de.fgchamburg.vodhelper.core.project.UploadRecord
+import de.fgchamburg.vodhelper.core.project.Visibility
 import de.fgchamburg.vodhelper.core.settings.AppSettings
 import de.fgchamburg.vodhelper.core.settings.RecentProject
 import de.fgchamburg.vodhelper.core.settings.RecentProjects
@@ -69,6 +72,10 @@ import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
 import de.fgchamburg.vodhelper.core.twitch.ChannelVideos
 import de.fgchamburg.vodhelper.core.vods.VodLabels
 import de.fgchamburg.vodhelper.core.vods.VodSelection
+import de.fgchamburg.vodhelper.core.youtube.UploadMessages
+import de.fgchamburg.vodhelper.core.youtube.UploadProtocol
+import de.fgchamburg.vodhelper.core.youtube.UploadResult
+import de.fgchamburg.vodhelper.core.youtube.VideoUpload
 import java.nio.file.Path
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +122,8 @@ fun AppRoot(
     // Null where exporting isn't needed (tests); hides the export section.
     export: VideoExport? = null,
     openFolder: FolderOpener = SystemFolderOpener,
+    // Null where uploading isn't needed (tests); hides everything about YouTube in the export section.
+    upload: VideoUpload? = null,
 ) {
     val initialSettings = remember { settings.load() }
     var screen by remember { mutableStateOf(if (initialSettings.setupDone) Screen.HOME else Screen.SETUP) }
@@ -156,6 +165,9 @@ fun AppRoot(
     var setQuery by remember { mutableStateOf("") }
     var exportState by remember { mutableStateOf<ExportState>(ExportState.Idle) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
+    // Screen state only: every opened project starts at Private, so Public is never carried over by accident.
+    var visibility by remember { mutableStateOf(Visibility.PRIVATE) }
+    var uploadJob by remember { mutableStateOf<Job?>(null) }
     val startgg = accounts.filterIsInstance<StartggAccount>().firstOrNull()
     val scope = rememberCoroutineScope()
 
@@ -202,9 +214,10 @@ fun AppRoot(
         }
     }
 
-    // A running export is stopped; it removes what it wrote.
+    // A running export is stopped; it removes what it wrote. A running upload stops too and stays resumable.
     fun stopExport() {
         exportJob?.cancel()
+        uploadJob?.cancel()
         exportState = ExportState.Idle
     }
 
@@ -237,7 +250,71 @@ fun AppRoot(
         eventLink = opened.startggEvent?.url ?: ""
         eventLoading = false
         eventError = null
+        visibility = Visibility.PRIVATE
+        exportState = opened.upload?.let { r ->
+            val id = r.videoId
+            if (id != null) {
+                ExportState.Finished(UploadMessages.done(r.title, r.visibility), studioUrl = UploadProtocol.studioUrl(id), video = r.video)
+            } else {
+                ExportState.Finished(UploadMessages.notFinished(r.title), resumable = true, video = r.video)
+            }
+        } ?: ExportState.Idle
         screen = Screen.PROJECT
+    }
+
+    // Uploading needs a connected YouTube account; otherwise its sign-in opens and the user clicks again afterwards.
+    fun youtubeReady(): Boolean {
+        if (statuses?.get(AccountKind.YOUTUBE) is AccountStatus.Connected) return true
+        exportState = ExportState.Finished(UploadMessages.CONNECT_FIRST)
+        connecting = AccountKind.YOUTUBE
+        return false
+    }
+
+    // Uploads [record]'s video. The session address is saved before any video byte is sent, so the upload can
+    // resume after a restart; every stop keeps the record for Resume or Discard.
+    fun runUpload(open: ProjectSession, record: UploadRecord) {
+        val run = upload ?: return
+        exportState = ExportState.Uploading(null)
+        uploadJob = scope.launch {
+            var current = record
+            val result = try {
+                run.upload(
+                    record,
+                    onSession = { url ->
+                        current = current.copy(sessionUrl = url)
+                        val updated = current
+                        if (session === open) project = project?.copy(upload = updated)
+                        val state = saves.submit { open.update { it.copy(upload = updated) } }.await()
+                        if (session === open) saveState = state
+                    },
+                    // A progress report arriving just after Pause doesn't bring the progress bar back.
+                    onProgress = { if (session === open && exportState is ExportState.Uploading) exportState = ExportState.Uploading(it) },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                UploadResult.Stopped(UploadMessages.refused(e.message ?: "unknown error"))
+            }
+            if (session !== open) return@launch
+            exportState = when (result) {
+                is UploadResult.Done -> {
+                    val done = current.copy(videoId = result.videoId)
+                    current = done
+                    project = project?.copy(upload = done)
+                    saveChange(open) { it.copy(upload = done) }
+                    ExportState.Finished(
+                        UploadMessages.done(done.title, done.visibility),
+                        studioUrl = UploadProtocol.studioUrl(result.videoId),
+                        video = done.video,
+                    )
+                }
+                is UploadResult.Stopped -> {
+                    // YouTube refused the token: Home and Settings now offer Reconnect.
+                    if (result.accessLost) refreshCount++
+                    ExportState.Finished(result.message, error = true, resumable = true, video = current.video)
+                }
+            }
+        }
     }
 
     // Starts downloading [ids] once the video tools are ready and, if the disk looks too small, the user agreed.
@@ -327,10 +404,18 @@ fun AppRoot(
     }
 
     // Asks for a folder, then exports there off the UI thread. The tools are checked first; their versions and
-    // the finished export are saved in the project.
-    fun startExport(open: ProjectSession, current: Project) {
+    // the finished export are saved in the project. With [uploadAs], the export is then uploaded to YouTube with
+    // that visibility; YouTube's account and the title and description are checked before anything is exported.
+    fun startExport(open: ProjectSession, current: Project, uploadAs: Visibility? = null) {
         val run = export ?: return
-        if (exportState is ExportState.Running) return
+        if (exportState is ExportState.Running || exportState is ExportState.Uploading) return
+        if (uploadAs != null) {
+            if (!youtubeReady()) return
+            UploadProtocol.metadataProblem(ExportNames.title(current), DescriptionBuilder.build(current).text)?.let {
+                exportState = ExportState.Finished(it, error = true)
+                return
+            }
+        }
         val report = tools
         if (report == null) {
             exportState = ExportState.Finished(ExportMessages.TOOLS_CHECKING, error = true)
@@ -344,7 +429,8 @@ fun AppRoot(
         }
         val startIn = current.lastExport?.video?.let { Path.of(it).parent?.toString() } ?: open.folder
         // The system dialog is modal, so it is called straight from the click.
-        val folder = pickFolder.pick(ExportMessages.CHOOSE_FOLDER_TITLE, startIn) ?: return
+        val folderTitle = if (uploadAs != null) UploadMessages.CHOOSE_FOLDER_TITLE else ExportMessages.CHOOSE_FOLDER_TITLE
+        val folder = pickFolder.pick(folderTitle, startIn) ?: return
         val request = ExportRequest(open.folder, current, folder)
         val progress = MutableStateFlow<ExportProgress>(ExportProgress.Preparing)
         exportState = ExportState.Running(progress.value)
@@ -363,17 +449,29 @@ fun AppRoot(
                 watch.cancel()
             }
             if (session !== open) return@launch
-            exportState = when (result) {
-                is ExportResult.Failed -> ExportState.Finished(result.message, error = true)
+            when (result) {
+                is ExportResult.Failed -> exportState = ExportState.Finished(result.message, error = true)
                 is ExportResult.Done -> {
                     val record = ExportRecord(result.video, result.lengthMillis, result.reencodedVods)
-                    project = project?.copy(toolVersions = versions, lastExport = record)
-                    saveChange(open) { it.copy(toolVersions = versions, lastExport = record) }
-                    ExportState.Finished(
-                        ExportMessages.done(Path.of(result.video).fileName.toString(), result.lengthMillis, result.matches),
-                        note = ExportMessages.reencoded(result.reencodedVods.map { id -> current.vods.indexOfFirst { it.id == id } }),
-                        video = result.video,
+                    val uploadRecord = uploadAs?.let { UploadRecord(result.video, result.description, request.title, it) }
+                    // A new upload replaces the old one; an export over the old upload's video makes that upload meaningless.
+                    val overwritten = project?.upload?.video == result.video
+                    fun withExport(p: Project) = p.copy(
+                        toolVersions = versions,
+                        lastExport = record,
+                        upload = uploadRecord ?: p.upload.takeUnless { overwritten },
                     )
+                    project = project?.let(::withExport)
+                    saveChange(open, ::withExport)
+                    if (uploadRecord != null) {
+                        runUpload(open, uploadRecord)
+                    } else {
+                        exportState = ExportState.Finished(
+                            ExportMessages.done(Path.of(result.video).fileName.toString(), result.lengthMillis, result.matches),
+                            note = ExportMessages.reencoded(result.reencodedVods.map { id -> current.vods.indexOfFirst { it.id == id } }),
+                            video = result.video,
+                        )
+                    }
                 }
             }
         }
@@ -660,6 +758,26 @@ fun AppRoot(
                                         exportState = ExportState.Finished(ExportMessages.CANCELLED)
                                     },
                                     onShowInFolder = openFolder::show,
+                                    visibility = visibility,
+                                    onVisibilityChange = { visibility = it },
+                                    onUpload = upload?.let { { startExport(open, current, visibility) } },
+                                    uploadBlocked = UploadMessages.NOT_AVAILABLE
+                                        .takeIf { statuses?.get(AccountKind.YOUTUBE) == AccountStatus.NotConfigured },
+                                    onPause = {
+                                        uploadJob?.cancel()
+                                        exportState = ExportState.Finished(UploadMessages.PAUSED, resumable = true, video = project?.upload?.video)
+                                    },
+                                    onResume = {
+                                        project?.upload?.let { r -> if (exportState !is ExportState.Uploading && youtubeReady()) runUpload(open, r) }
+                                    },
+                                    onDiscard = {
+                                        // YouTube drops an unfinished session by itself.
+                                        uploadJob?.cancel()
+                                        project = project?.copy(upload = null)
+                                        saveChange(open) { it.copy(upload = null) }
+                                        exportState = ExportState.Idle
+                                    },
+                                    onOpenStudio = openBrowser::open,
                                 )
                             }
                         },
