@@ -139,6 +139,7 @@ class FfmpegVideoExportTest {
         assertTrue(seen.zipWithNext().all { (a, b) -> b.overall >= a.overall }, seen.toString())
         assertEquals(listOf(1, 2), seen.filterIsInstance<ExportProgress.Cutting>().map { it.index }.distinct())
         assertTrue(seen.any { it is ExportProgress.Joining })
+        assertEquals(ExportProgress.Preparing, seen.first())
         assertEquals(ExportProgress.Checking, seen.last())
     }
 

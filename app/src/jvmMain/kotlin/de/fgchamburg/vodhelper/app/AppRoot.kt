@@ -346,7 +346,7 @@ fun AppRoot(
         // The system dialog is modal, so it is called straight from the click.
         val folder = pickFolder.pick(ExportMessages.CHOOSE_FOLDER_TITLE, startIn) ?: return
         val request = ExportRequest(open.folder, current, folder)
-        val progress = MutableStateFlow<ExportProgress>(ExportProgress.Cutting(1, 1, 0.0))
+        val progress = MutableStateFlow<ExportProgress>(ExportProgress.Preparing)
         exportState = ExportState.Running(progress.value)
         // A cancelled export may still be removing its pieces; the next one waits, so they never share the work folder.
         val previous = exportJob

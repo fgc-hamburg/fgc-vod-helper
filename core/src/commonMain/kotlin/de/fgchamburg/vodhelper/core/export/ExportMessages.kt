@@ -19,9 +19,6 @@ object ExportMessages {
     const val NOTHING_TO_EXPORT = "Mark at least one match in the editor to export a video."
     const val NOT_DOWNLOADED = "Download every VOD with a match before exporting."
 
-    fun cutPointsUnreadable(vodIndex: Int) =
-        "Can't find where ${PlayerMessages.vodLabel(vodIndex)} can be cut. Download it again, or check the video tools in Settings."
-
     fun notACutPoint(matchNumber: Int) =
         "Match $matchNumber doesn't start or end where the video can be cut. Move its edges in the editor, then export again."
 
@@ -32,6 +29,7 @@ object ExportMessages {
     fun cutting(index: Int, count: Int) = "Cutting match $index of $count…"
 
     fun step(progress: ExportProgress): String = when (progress) {
+        ExportProgress.Preparing -> PREPARING
         is ExportProgress.Cutting -> cutting(progress.index, progress.count)
         is ExportProgress.Joining -> JOINING
         ExportProgress.Checking -> CHECKING

@@ -2,6 +2,7 @@ package de.fgchamburg.vodhelper.core.export
 
 import de.fgchamburg.vodhelper.core.description.Description
 import de.fgchamburg.vodhelper.core.description.DescriptionBuilder
+import de.fgchamburg.vodhelper.core.marking.MarkMessages
 import de.fgchamburg.vodhelper.core.project.AudioSettings
 import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.Project
@@ -32,9 +33,6 @@ data class ExportPlan(
     val reencodedVods: List<String>,
     val description: Description,
 ) {
-    /** The chapters' total, as the description counts it. */
-    val lengthMillis: Long get() = description.chapters.sumOf { it.lengthMillis }
-
     /** The cuts' total: what the written video's length is checked against. */
     val cutMicros: Long get() = segments.sumOf { it.cutMicros }
 }
@@ -63,7 +61,7 @@ object ExportPlanner {
             return PlanResult.Refused(ExportMessages.NOT_DOWNLOADED)
         }
         val lists = used.associate { vod ->
-            vod.id to (keyframes(vod)?.takeIf { it.isNotEmpty() } ?: return PlanResult.Refused(ExportMessages.cutPointsUnreadable(project.vods.indexOf(vod))))
+            vod.id to (keyframes(vod)?.takeIf { it.isNotEmpty() } ?: return PlanResult.Refused(MarkMessages.cutPointsUnreadable(project.vods.indexOf(vod))))
         }
         val cuts = description.chapters.zip(matches).map { (chapter, match) ->
             val vod = used.first { it.id == match.start.vodId }

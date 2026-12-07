@@ -12,6 +12,11 @@ sealed interface ExportProgress {
     /** 0..1 over the whole export. */
     val overall: Double
 
+    /** Reading where each VOD can be cut (rebuilding a missing keyframe list reads the whole file). */
+    data object Preparing : ExportProgress {
+        override val overall: Double get() = 0.0
+    }
+
     /** Cutting match [index] (1-based) of [count]. */
     data class Cutting(val index: Int, val count: Int, override val overall: Double) : ExportProgress
 

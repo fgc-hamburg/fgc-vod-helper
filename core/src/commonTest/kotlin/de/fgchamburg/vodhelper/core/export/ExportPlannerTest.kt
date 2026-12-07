@@ -1,6 +1,7 @@
 package de.fgchamburg.vodhelper.core.export
 
 import de.fgchamburg.vodhelper.core.description.DescriptionBuilder
+import de.fgchamburg.vodhelper.core.marking.MarkMessages
 import de.fgchamburg.vodhelper.core.project.AudioSettings
 import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.Match
@@ -63,7 +64,7 @@ class ExportPlannerTest {
         assertEquals(listOf("a", "a", "b"), plan.segments.map { it.vodId })
         assertEquals(DescriptionBuilder.build(project).chapters.map { it.number }, plan.segments.map { it.number })
         assertEquals(DescriptionBuilder.build(project), plan.description)
-        assertEquals(204_000, plan.lengthMillis)
+        assertEquals(204_000_000, plan.cutMicros)
     }
 
     @Test
@@ -104,7 +105,7 @@ class ExportPlannerTest {
     @Test
     fun `an unreadable keyframe list is refused with the vod`() {
         val project = Project(name = "p", vods = listOf(vod("a", 3600), vod("b", 3600)), matches = listOf(match("b", 4_021, 10_021)))
-        assertEquals(PlanResult.Refused(ExportMessages.cutPointsUnreadable(1)), plan(project, mapOf("a" to keyframes, "b" to null)))
+        assertEquals(PlanResult.Refused(MarkMessages.cutPointsUnreadable(1)), plan(project, mapOf("a" to keyframes, "b" to null)))
     }
 
     @Test

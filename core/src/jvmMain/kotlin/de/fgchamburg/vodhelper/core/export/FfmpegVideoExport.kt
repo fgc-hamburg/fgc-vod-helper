@@ -33,7 +33,7 @@ class FfmpegVideoExport(
             ToolMessages.stepBlocked(VideoTool.FFMPEG, ToolStatus.Missing("video tools folder not found")),
         )
         val projectFolder = Path.of(request.projectFolder)
-        onProgress(ExportProgress.Cutting(1, 1, 0.0))
+        onProgress(ExportProgress.Preparing)
         val plan = when (
             val result = ExportPlanner.plan(request.project) { vod ->
                 val file = vod.localFile ?: return@plan null
