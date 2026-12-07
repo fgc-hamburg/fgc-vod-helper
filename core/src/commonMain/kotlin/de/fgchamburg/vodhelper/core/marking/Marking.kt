@@ -3,6 +3,7 @@ package de.fgchamburg.vodhelper.core.marking
 import de.fgchamburg.vodhelper.core.player.Timeline
 import de.fgchamburg.vodhelper.core.player.TimelinePoint
 import de.fgchamburg.vodhelper.core.project.Match
+import de.fgchamburg.vodhelper.core.project.MatchField
 import de.fgchamburg.vodhelper.core.project.VodPosition
 import kotlin.math.abs
 
@@ -17,13 +18,15 @@ enum class Edge { START, END }
 /**
  * The editor's marks. [pendingStart] is a start set without its end yet (global, already snapped).
  * [undo] holds earlier match lists, newest last; it lives in memory only. [message] says why the last action
- * was refused or where a dragged edge had to stop.
+ * was refused or where a dragged edge had to stop. [lastEdit] is the match index and field of the last typed
+ * detail, so typing on in the same field stays one undo step; any other change clears it.
  */
 data class MarkState(
     val matches: List<Match>,
     val pendingStart: Long? = null,
     val undo: List<List<Match>> = emptyList(),
     val message: String? = null,
+    val lastEdit: Pair<Int, MatchField>? = null,
 ) {
     val canUndo: Boolean get() = undo.isNotEmpty()
 }
@@ -124,7 +127,7 @@ class Marking(val timeline: Timeline, private val cuts: List<CutPoints>) {
 
     fun undo(state: MarkState): MarkState {
         val previous = state.undo.lastOrNull() ?: return state
-        return state.copy(matches = previous, undo = state.undo.dropLast(1), message = null)
+        return state.copy(matches = previous, undo = state.undo.dropLast(1), message = null, lastEdit = null)
     }
 
     /**
@@ -156,7 +159,7 @@ class Marking(val timeline: Timeline, private val cuts: List<CutPoints>) {
     // Kept in time bar order; a match whose VOD isn't on the timeline stays, at the end.
     private fun changed(state: MarkState, matches: List<Match>): MarkState {
         val sorted = matches.sortedBy { m -> vodIndex(m.start.vodId)?.let { timeline.starts[it] + m.start.millis } ?: Long.MAX_VALUE }
-        if (sorted == state.matches) return state.copy(message = null)
-        return state.copy(matches = sorted, undo = state.undo + listOf(state.matches), message = null)
+        if (sorted == state.matches) return state.copy(message = null, lastEdit = null)
+        return state.copy(matches = sorted, undo = state.undo + listOf(state.matches), message = null, lastEdit = null)
     }
 }

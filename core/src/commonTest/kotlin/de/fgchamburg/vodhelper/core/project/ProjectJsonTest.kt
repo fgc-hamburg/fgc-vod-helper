@@ -3,6 +3,7 @@ package de.fgchamburg.vodhelper.core.project
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ProjectJsonTest {
@@ -27,9 +28,10 @@ class ProjectJsonTest {
             "https://www.start.gg/tournament/hh-weekly-12/event/sf6",
             "SF6 Singles",
             listOf(StartggSet("78901234", details)),
+            listOf("Ken", "Ryu"),
         ),
         matches = listOf(
-            Match(VodPosition("2301234567", 61_000), VodPosition("2301234567", 754_500), details, "78901234"),
+            Match(VodPosition("2301234567", 61_000), VodPosition("2301234567", 754_500), details, "78901234", listOf(MatchField.CHARACTERS2)),
         ),
         descriptionHeader = "Hamburg Weekly #12\nResults: start.gg",
         exportTitle = "Hamburg Weekly #12 – SF6",
@@ -39,7 +41,7 @@ class ProjectJsonTest {
     // Written by hand from the field order in the plan, not generated from the code.
     private val sampleGolden = """
 {
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "name": "Hamburg Weekly #12",
     "vods": [
         {
@@ -92,6 +94,10 @@ class ProjectJsonTest {
                     "characters2": "Ken"
                 }
             }
+        ],
+        "characters": [
+            "Ken",
+            "Ryu"
         ]
     },
     "matches": [
@@ -112,7 +118,10 @@ class ProjectJsonTest {
                 "characters1": "Ryu",
                 "characters2": "Ken"
             },
-            "startggSetId": "78901234"
+            "startggSetId": "78901234",
+            "edited": [
+                "characters2"
+            ]
         }
     ],
     "descriptionHeader": "Hamburg Weekly #12\nResults: start.gg",
@@ -139,7 +148,7 @@ class ProjectJsonTest {
     fun `a new project writes every field`() {
         val expected = """
 {
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "name": "Hamburg Weekly #12",
     "vods": [],
     "startggEvent": null,
@@ -166,7 +175,7 @@ class ProjectJsonTest {
 
     @Test
     fun `a newer schema version is refused`() {
-        assertEquals(ProjectDecodeResult.TooNew, ProjectJson.decode("""{"schemaVersion": 4, "name": "x"}"""))
+        assertEquals(ProjectDecodeResult.TooNew, ProjectJson.decode("""{"schemaVersion": 5, "name": "x"}"""))
     }
 
     @Test
@@ -177,7 +186,7 @@ class ProjectJsonTest {
         assertEquals("", result.project.vods.single().thumbnailUrl)
         // Saved again, it is a current-version file, so an older app says "update the app" instead of "damaged".
         assertEquals(PROJECT_SCHEMA_VERSION, result.project.schemaVersion)
-        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 3,"))
+        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 4,"))
     }
 
     @Test
@@ -188,8 +197,21 @@ class ProjectJsonTest {
             listOf(Vod("1", "t", "2026-11-14T13:00:05Z", 5, "https://t/1.jpg", "vods/1.mp4", DownloadState.DONE, media = null)),
             result.project.vods,
         )
-        assertEquals(3, result.project.schemaVersion)
-        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 3,"))
+        assertEquals(4, result.project.schemaVersion)
+        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 4,"))
+    }
+
+    @Test
+    fun `a schema 3 file loads with no typed fields and no character list`() {
+        val v3 = """{"schemaVersion": 3, "name": "x", "startggEvent": {"url": "https://www.start.gg/tournament/t/event/e", "name": "E", "sets": [{"id": "1", "details": {"round": "Winners Final"}}]}, "matches": [{"start": {"vodId": "a", "millis": 0}, "end": {"vodId": "a", "millis": 5}, "startggSetId": "1"}]}"""
+        val result = assertIs<ProjectDecodeResult.Ok>(ProjectJson.decode(v3))
+        val event = assertNotNull(result.project.startggEvent)
+        assertEquals(emptyList(), event.characters)
+        assertEquals(listOf(StartggSet("1", MatchDetails(round = "Winners Final"))), event.sets)
+        val match = result.project.matches.single()
+        assertEquals(emptyList(), match.edited)
+        assertEquals("1", match.startggSetId)
+        assertEquals(4, result.project.schemaVersion)
     }
 
     @Test

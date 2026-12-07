@@ -109,7 +109,8 @@ class StartggApi(private val http: HttpClient) {
             if (page >= totalPages) break
             page++
         }
-        return EventResult.Loaded(StartggEvent(StartggEventLink.url(slug), event.displayName(), sets))
+        val names = characters.values.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER.then(naturalOrder()))
+        return EventResult.Loaded(StartggEvent(StartggEventLink.url(slug), event.displayName(), sets, names))
     }
 
     private sealed interface EventAnswer {

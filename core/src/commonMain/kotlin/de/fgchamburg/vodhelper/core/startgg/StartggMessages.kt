@@ -1,5 +1,6 @@
 package de.fgchamburg.vodhelper.core.startgg
 
+import de.fgchamburg.vodhelper.core.details.MatchName
 import de.fgchamburg.vodhelper.core.project.MatchDetails
 
 /** Plain-language texts for connecting start.gg and loading an event's matches, shown to the user. */
@@ -29,7 +30,8 @@ object StartggMessages {
     const val EVENT_LINK_EXAMPLE = "https://www.start.gg/tournament/…/event/…"
     const val LOAD_MATCHES = "Load matches"
     const val REFRESH = "Refresh"
-    const val REFRESH_HINT = "Refresh loads the matches again when organizers fix results. Your match marks stay as they are."
+    const val REFRESH_HINT = "Refresh loads the matches again when organizers fix results. " +
+        "Your match marks, and details you typed by hand, stay as they are."
     const val LOADING_MATCHES = "Loading matches from start.gg…"
     const val NOT_AN_EVENT_LINK = "This isn't a start.gg event link. Open the event on start.gg and copy the link " +
         "from the address bar. It looks like https://www.start.gg/tournament/…/event/…"
@@ -45,13 +47,8 @@ object StartggMessages {
     fun matchCount(count: Int, game: String): String =
         (if (count == 1) "1 match" else "$count matches") + if (game.isBlank()) "" else " · $game"
 
-    /** e.g. "Winners Final – Alice (Ryu, Ken) vs Bob (Ken)". */
-    fun matchTitle(details: MatchDetails): String {
-        fun side(name: String, characters: String) =
-            player(name) + if (characters.isBlank()) "" else " ($characters)"
-        val players = side(details.player1, details.characters1) + " vs " + side(details.player2, details.characters2)
-        return if (details.round.isBlank()) players else "${details.round} – $players"
-    }
+    /** e.g. "Winners Final – Alice (Ryu/Ken) vs Bob (Ken)"; the same name the editor shows for a match. */
+    fun matchTitle(details: MatchDetails): String = MatchName.of(details) ?: "? vs ?"
 
     /** Says whose characters start.gg doesn't have, or null when both players' are reported. */
     fun missingCharacters(details: MatchDetails): String? {

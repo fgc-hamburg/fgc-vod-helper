@@ -28,7 +28,9 @@ import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.LoadResult
 import de.fgchamburg.vodhelper.core.project.MediaInfo
 import de.fgchamburg.vodhelper.core.project.VideoSettings
+import de.fgchamburg.vodhelper.core.details.MatchDetailsEdits
 import de.fgchamburg.vodhelper.core.project.MatchDetails
+import de.fgchamburg.vodhelper.core.project.MatchField
 import de.fgchamburg.vodhelper.core.project.Project
 import de.fgchamburg.vodhelper.core.project.ProjectMessages
 import de.fgchamburg.vodhelper.core.project.SaveState
@@ -229,12 +231,12 @@ class UiSnapshots {
             url = eventUrl,
             name = "Hamburg Weekly #13 – Street Fighter 6",
             sets = listOf(
-                StartggSet("1", sf6.copy(round = "Winners Semi-Final", player1 = "Kestrel", player2 = "Mochi", characters1 = "Ryu", characters2 = "JP, Juri")),
+                StartggSet("1", sf6.copy(round = "Winners Semi-Final", player1 = "Kestrel", player2 = "Mochi", characters1 = "Ryu", characters2 = "JP/Juri")),
                 StartggSet("2", sf6.copy(round = "Winners Semi-Final", player1 = "Brasa", player2 = "Nordwind")),
                 StartggSet("3", sf6.copy(round = "Losers Semi-Final", player1 = "Mochi", player2 = "Lotte", characters1 = "Juri", characters2 = "Cammy")),
                 StartggSet("4", sf6.copy(round = "Winners Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu", characters2 = "")),
                 StartggSet("5", sf6.copy(round = "Losers Final", player1 = "Brasa", player2 = "Mochi", characters1 = "Marisa", characters2 = "Juri")),
-                StartggSet("6", sf6.copy(round = "Grand Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu, Ken", characters2 = "Marisa")),
+                StartggSet("6", sf6.copy(round = "Grand Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu/Ken", characters2 = "Marisa")),
             ),
         )
         fun eventProject(event: StartggEvent?, link: String, error: String?) =
@@ -419,6 +421,54 @@ class UiSnapshots {
         val across = marking.markEnd(marking.markStart(four, at(1, 7_400_100)), at(2, 95_000))
         snapshot(outDir, "72-editor-refused.png", content = marks(across, at(2, 95_000)))
 
+        val sf6 = MatchDetails(game = "Street Fighter 6")
+        val event = StartggEvent(
+            url = "https://www.start.gg/tournament/hamburg-weekly-13/event/street-fighter-6",
+            name = "Hamburg Weekly #13 – Street Fighter 6",
+            sets = listOf(
+                StartggSet("1", sf6.copy(round = "Winners Semi-Final", player1 = "Kestrel", player2 = "Mochi", characters1 = "Ryu", characters2 = "Juri")),
+                StartggSet("2", sf6.copy(round = "Winners Semi-Final", player1 = "Brasa", player2 = "Nordwind", characters1 = "Luke", characters2 = "Kimberly")),
+                StartggSet("3", sf6.copy(round = "Losers Semi-Final", player1 = "Mochi", player2 = "Lotte", characters1 = "Juri", characters2 = "Chun-Li")),
+                StartggSet("4", sf6.copy(round = "Winners Final", player1 = "Kestrel", player2 = "Brasa")),
+                StartggSet("5", sf6.copy(round = "Losers Final", player1 = "Brasa", player2 = "Mochi", characters1 = "Luke", characters2 = "Juri/Jamie")),
+                StartggSet("6", sf6.copy(round = "Grand Final", player1 = "Kestrel", player2 = "Brasa", characters1 = "Ryu/Ken", characters2 = "Akuma")),
+            ),
+            characters = listOf("Akuma", "Chun-Li", "Jamie", "Juri", "Ken", "Kimberly", "Luke", "Ryu"),
+        )
+        val detailed = four.copy(
+            matches = four.matches.mapIndexed { i, match ->
+                when (i) {
+                    0 -> MatchDetailsEdits.picked(match, event.sets[0])
+                    1 -> MatchDetailsEdits.picked(match, event.sets[1])
+                    2 -> MatchDetailsEdits.picked(match, event.sets[3])
+                    else -> match
+                }
+            },
+        )
+        snapshot(outDir, "80-editor-match-details.png", height = DETAILS_HEIGHT) {
+            EditorScreen(
+                "Hamburg Weekly #13", timeline, PlaybackState(at(0, 3_000_000)), frame, {}, {}, {}, {}, {}, {},
+                blocks = marking.blocks(detailed.matches), canUndo = true, matches = detailed.matches,
+            )
+        }
+        fun details(state: MarkState, index: Int, query: String) = @Composable {
+            EditorScreen(
+                "Hamburg Weekly #13", timeline, PlaybackState(at(0, 3_000_000)), frame, {}, {}, {}, {}, {}, {},
+                blocks = marking.blocks(state.matches), canUndo = true, matches = state.matches,
+                detailsPanel = { modifier ->
+                    MatchDetailsPanel(index + 1, index, state.matches[index], state.matches, event, query, {}, {}, { _, _ -> }, {}, modifier)
+                },
+            )
+        }
+        snapshot(outDir, "81-editor-pick-match.png", height = DETAILS_HEIGHT, content = details(detailed, 2, "winners"))
+        val typing = detailed.copy(
+            matches = detailed.matches.mapIndexed { i, match ->
+                if (i != 3) match
+                else MatchDetailsEdits.typed(MatchDetailsEdits.typed(match, MatchField.PLAYER1, "Alice"), MatchField.CHARACTERS1, "Ju")
+            },
+        )
+        snapshot(outDir, "82-editor-character-suggestions.png", height = DETAILS_HEIGHT, content = details(typing, 3, ""))
+
         fun editorProject(vods: List<Vod>, live: Map<String, LiveDownload> = emptyMap()) = @Composable {
             ProjectScreen(
                 Project(name = "Hamburg Weekly #13", vods = vods), projectFolder, SaveState.Saved, {}, {},
@@ -446,5 +496,8 @@ class UiSnapshots {
     private companion object {
         // Three VODs with their download rows, plus the buttons under them.
         const val DOWNLOADS_HEIGHT = 1000
+
+        // Four matches with names and a Missing tag, or every details field, without scrolling.
+        const val DETAILS_HEIGHT = 1100
     }
 }
