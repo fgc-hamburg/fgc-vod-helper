@@ -58,6 +58,7 @@ fun ProjectScreen(
     editorNotice: String? = null,
     eventSection: @Composable () -> Unit = {},
     descriptionSection: @Composable () -> Unit = {},
+    exportSection: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -83,6 +84,7 @@ fun ProjectScreen(
             if (vods.isNotEmpty()) EditorEntry(editorReady, onOpenEditor, editorNotice)
             eventSection()
             descriptionSection()
+            exportSection()
         }
     }
     diskWarning?.let {

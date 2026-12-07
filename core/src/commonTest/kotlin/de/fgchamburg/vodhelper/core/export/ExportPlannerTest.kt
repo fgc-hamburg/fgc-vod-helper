@@ -156,4 +156,12 @@ class ExportPlannerTest {
         val project = Project(name = "p", vods = listOf(vod("a", 3600), vod("b", 3600, sd)), matches = listOf(match("a", 4_021, 10_021), match("b", 4_021, 10_021)))
         assertEquals(plan(project), plan(project))
     }
+
+    @Test
+    fun `the blocker says why export can't start yet`() {
+        val project = Project(name = "p", vods = listOf(vod("a", 3600), vod("b", 3600).copy(download = DownloadState.DOWNLOADING)))
+        assertEquals(ExportMessages.NOTHING_TO_EXPORT, ExportPlanner.blocker(project))
+        assertEquals(null, ExportPlanner.blocker(project.copy(matches = listOf(match("a", 4_021, 10_021)))))
+        assertEquals(ExportMessages.NOT_DOWNLOADED, ExportPlanner.blocker(project.copy(matches = listOf(match("b", 4_021, 10_021)))))
+    }
 }

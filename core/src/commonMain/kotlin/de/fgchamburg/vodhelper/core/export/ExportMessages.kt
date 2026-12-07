@@ -6,7 +6,6 @@ import de.fgchamburg.vodhelper.core.player.PlayerMessages
 object ExportMessages {
     const val SECTION = "Export"
     const val TITLE_LABEL = "Video title"
-    const val TITLE_HINT = "Also the file name. Leave it empty to use the project name."
     const val SAVE_LOCALLY = "Save locally"
     const val CHOOSE_FOLDER_TITLE = "Choose where to save the video"
     const val CANCEL = "Cancel"
@@ -28,7 +27,15 @@ object ExportMessages {
 
     fun unsupportedVideo(codec: String) = "The VODs' video is in the $codec format. Export only handles H.264, the format Twitch uses."
 
+    fun titleHint(projectName: String) = "Also the file name. Leave it empty to use the project name, \u201c$projectName\u201d."
+
     fun cutting(index: Int, count: Int) = "Cutting match $index of $count…"
+
+    fun step(progress: ExportProgress): String = when (progress) {
+        is ExportProgress.Cutting -> cutting(progress.index, progress.count)
+        is ExportProgress.Joining -> JOINING
+        ExportProgress.Checking -> CHECKING
+    }
 
     /** "Saved Weekly 12.mp4. It is 1:02:03 long, the same as its 12 matches." */
     fun done(fileName: String, lengthMillis: Long, matches: Int) =

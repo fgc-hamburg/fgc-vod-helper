@@ -21,6 +21,8 @@ import de.fgchamburg.vodhelper.core.download.DownloadTools
 import de.fgchamburg.vodhelper.core.download.FileStoreDiskSpace
 import de.fgchamburg.vodhelper.core.download.KeyframeCache
 import de.fgchamburg.vodhelper.core.download.YtDlpVodFetcher
+import de.fgchamburg.vodhelper.core.export.ExportTools
+import de.fgchamburg.vodhelper.core.export.FfmpegVideoExport
 import de.fgchamburg.vodhelper.core.http.JdkHttpClient
 import de.fgchamburg.vodhelper.core.project.FileProjectStore
 import de.fgchamburg.vodhelper.core.settings.AppDataDir
@@ -62,6 +64,11 @@ private fun downloadTools(): DownloadTools? {
         ffmpegDir = layout.executable(VideoTool.FFMPEG).parent.toString(),
         ffprobe = layout.executable(VideoTool.FFPROBE).toString(),
     )
+}
+
+/** Export always uses the bundled ffmpeg and ffprobe, whose versions are recorded in the project. */
+private fun exportTools(): ExportTools? = VideoToolsLayout.fromSystem()?.let {
+    ExportTools(it.executable(VideoTool.FFMPEG).toString(), it.executable(VideoTool.FFPROBE).toString())
 }
 
 // `make verify-package` checks what the installer ships, so it never looks at an updated copy.
@@ -133,6 +140,7 @@ fun main(args: Array<String>) {
                     val project = Path.of(folder)
                     KeyframeCache.readOrBuild(project, vod.vodId, project.resolve(vod.localFile), downloadTools()?.ffprobe, SystemProcessRunner())
                 },
+                export = FfmpegVideoExport(::exportTools, SystemProcessRunner()),
             )
         }
     }

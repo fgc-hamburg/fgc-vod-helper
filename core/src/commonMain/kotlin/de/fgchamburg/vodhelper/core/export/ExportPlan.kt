@@ -99,6 +99,14 @@ object ExportPlanner {
         return PlanResult.Ready(ExportPlan(segments, video, audio, reencoded, description))
     }
 
+    /** Why [project] can't be exported yet, shown before the user starts; null when it can be tried. */
+    fun blocker(project: Project): String? {
+        val chapters = DescriptionBuilder.build(project).chapters
+        if (chapters.isEmpty()) return ExportMessages.NOTHING_TO_EXPORT
+        val used = chapters.map { project.matches[it.number - 1].start.vodId }.toSet()
+        return ExportMessages.NOT_DOWNLOADED.takeIf { project.vods.any { it.id in used && it.download != DownloadState.DONE } }
+    }
+
     /** The keyframe whose time, rounded down to the millisecond, is [millis]: the one a stored mark stands for. */
     private fun keyframeIn(list: List<Long>, millis: Long): Long? = list.firstOrNull { it.floorDiv(1000L) == millis }
 }
