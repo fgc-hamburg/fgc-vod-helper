@@ -157,7 +157,7 @@ class FileProjectStoreTest {
     @Test
     fun `a newer file loads as too new`() {
         val folder = tempDir()
-        folder.resolve("project.json").writeText("""{"schemaVersion": 5, "name": "x"}""")
+        folder.resolve("project.json").writeText("""{"schemaVersion": 6, "name": "x"}""")
         assertEquals(LoadResult.TooNew, store.load(folder.toAbsolutePath().toString()))
     }
 
