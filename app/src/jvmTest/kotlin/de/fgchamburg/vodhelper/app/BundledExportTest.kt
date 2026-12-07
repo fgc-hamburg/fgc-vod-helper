@@ -47,14 +47,14 @@ class BundledExportTest {
      * A 12 s VOD in the project: H.264 (OpenH264, as the bundled ffmpeg has no x264) with a keyframe every 2 s,
      * AAC audio; its settings and keyframes recorded as a download would.
      */
-    private fun vod(project: Path, id: String, size: String, sampleRate: Int, channels: Int): Vod {
+    private fun vod(project: Path, id: String, size: String, sampleRate: Int, channels: Int, audioSeconds: String = "12"): Vod {
         val file = Files.createDirectories(project.resolve("vods")).resolve("$id.mp4")
         val made = runner.run(
             listOf(
                 tools().ffmpeg, "-v", "error", "-y",
-                "-f", "lavfi", "-i", "testsrc=size=$size:rate=30",
-                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=$sampleRate",
-                "-t", "12", "-c:v", "libopenh264", "-g", "60", "-c:a", "aac", "-ac", "$channels", file.toString(),
+                "-f", "lavfi", "-t", "12", "-i", "testsrc=size=$size:rate=30",
+                "-f", "lavfi", "-t", audioSeconds, "-i", "sine=frequency=440:sample_rate=$sampleRate",
+                "-c:v", "libopenh264", "-g", "60", "-c:a", "aac", "-ac", "$channels", file.toString(),
             ),
             60.seconds,
         )
@@ -78,6 +78,13 @@ class BundledExportTest {
         )
         val (width, count) = out.output.trim().split(',')
         return count.toInt() to width.toInt()
+    }
+
+    /** The video and audio streams' lengths in ms. */
+    private fun streamLengths(file: String): Pair<Long, Long> {
+        val out = runner.run(listOf(tools().ffprobe, "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", file), 60.seconds)
+        val byType = out.output.lines().filter { it.isNotBlank() }.associate { line -> line.split(',').let { it[0] to MediaProbe.micros(it[1])!! / 1000 } }
+        return byType.getValue("video") to byType.getValue("audio")
     }
 
     private fun decodesCleanly(file: String) {
@@ -161,5 +168,22 @@ class BundledExportTest {
 
         assertEquals(emptyList(), out.listDirectoryEntries())
         assertEquals(listOf("a.keyframes.txt"), project.resolve("cache").listDirectoryEntries().map { it.name })
+    }
+
+    @Test
+    fun `sound stays with the picture after a match that runs to the end of a vod`() {
+        dir ?: return
+        val project = Files.createTempDirectory("bundled-export-to-end")
+        // The sound runs 300 ms past the picture, as when a stream is cut off.
+        val a = vod(project, "a", "320x180", 48000, 2, audioSeconds = "12.3")
+        val b = vod(project, "b", "320x180", 48000, 2)
+        val p = Project(name = "To end", vods = listOf(a, b), matches = listOf(match("a", 8_000, a.lengthMillis), match("b", 2_000, 6_000)))
+
+        val done = export(project, p)
+
+        assertEquals(240 to 320, frames(done.video))
+        // Had the first match taken all its sound, every later match's sound would start 300 ms late.
+        val (video, audio) = streamLengths(done.video)
+        assertTrue(kotlin.math.abs(audio - video) <= 30, "video $video ms, audio $audio ms")
     }
 }

@@ -55,23 +55,29 @@ class FfmpegVideoExportTest {
     private inner class FakeRunner : ProcessRunner {
         val commands: MutableList<List<String>> = CopyOnWriteArrayList()
         var lengthSeconds = "8.000000"
+        var pieceSeconds = "9.966667"
         var failOn: String? = null
         var interruptOn: String? = null
 
-        override fun run(command: List<String>, timeout: Duration): ProcessResult {
-            commands += command
-            return when {
+        override fun run(command: List<String>, timeout: Duration): ProcessResult = error("the exporter only streams")
+
+        private fun ffprobe(command: List<String>, onLine: (String) -> Unit): Int {
+            when {
                 "-read_intervals" in command -> {
                     // dts of the packet before the end keyframe and of the keyframe: 67 ms before its pts.
                     val end = MediaProbe.micros(command[command.indexOf("-read_intervals") + 1].substringAfter('%'))!! - 1_000_000
-                    ProcessResult(0, "${ExportCommands.seconds(end - 33_333)},${ExportCommands.seconds(end - 100_000)}\n${ExportCommands.seconds(end)},${ExportCommands.seconds(end - 66_667)}\n")
+                    onLine("${ExportCommands.seconds(end - 33_333)},${ExportCommands.seconds(end - 100_000)}")
+                    onLine("${ExportCommands.seconds(end)},${ExportCommands.seconds(end - 66_667)}")
                 }
-                else -> ProcessResult(0, """{"streams": [], "format": {"duration": "$lengthSeconds"}}""")
+                "stream=duration" in command -> onLine(pieceSeconds)
+                else -> onLine("""{"streams": [], "format": {"duration": "$lengthSeconds"}}""")
             }
+            return 0
         }
 
         override fun stream(command: List<String>, onLine: (String) -> Unit): Int {
             commands += command
+            if (command[0] == tools.ffprobe) return ffprobe(command, onLine)
             val out = Path.of(command.last())
             if (interruptOn != null && out.name.endsWith(interruptOn!!)) {
                 Files.writeString(out, "half")
@@ -184,5 +190,30 @@ class FfmpegVideoExportTest {
         val result = FfmpegVideoExport({ null }, FakeRunner()).export(request()) {}
         assertIs<ExportResult.Failed>(result)
         assertFalse(outputFolder.resolve("Weekly- 12.mp4").exists())
+    }
+
+    @Test
+    fun `a match to the end of a vod cuts its sound to its picture's length`() {
+        val runner = FakeRunner().apply { lengthSeconds = "9.966667" }
+        val toEnd = project.copy(matches = listOf(Match(VodPosition("a", 50_021), VodPosition("a", 60_000))))
+        val result = FfmpegVideoExport({ tools }, runner).export(request(toEnd)) {}
+        assertIs<ExportResult.Done>(result)
+        val video = projectFolder.resolve("vods/a.mp4").toString()
+        val work = projectFolder.resolve("cache").resolve(FfmpegVideoExport.WORK_FOLDER)
+        assertEquals(
+            listOf(
+                ExportCommands.videoCopy(tools.ffmpeg, video, 50_021_000, null, work.resolve("001.ts").toString()),
+                ExportCommands.pieceLength(tools.ffprobe, work.resolve("001.ts").toString()),
+                ExportCommands.audio(tools.ffmpeg, video, 50_021_000, 50_021_000 + 9_966_667, media.audio!!, work.resolve("001.flac").toString()),
+            ),
+            runner.commands.take(3),
+        )
+    }
+
+    @Test
+    fun `an output folder inside the work folder is refused`() {
+        val inside = projectFolder.resolve("cache").resolve(FfmpegVideoExport.WORK_FOLDER).resolve("out")
+        val result = FfmpegVideoExport({ tools }, FakeRunner()).export(ExportRequest(projectFolder.toString(), project, inside.toString())) {}
+        assertEquals(ExportResult.Failed(ExportMessages.failed(ExportMessages.INSIDE_PROJECT_CACHE)), result)
     }
 }

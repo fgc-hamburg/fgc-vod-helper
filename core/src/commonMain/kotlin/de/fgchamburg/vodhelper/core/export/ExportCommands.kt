@@ -89,6 +89,11 @@ object ExportCommands {
         return (packets[i - 1].second + packets[i].second).floorDiv(2)
     }
 
+    /** The video length of a written piece, for a piece cut to the end of its VOD: its sound is cut to the same length. */
+    fun pieceLength(ffprobe: String, piece: String): List<String> = listOf(
+        ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "csv=p=0", piece,
+    )
+
     /** A concat demuxer list of [files] (names relative to the list's folder), in order. */
     fun concatList(files: List<String>): String =
         "ffconcat version 1.0\n" + files.joinToString("") { "file '${it.replace("'", "'\\''")}'\n" }

@@ -12,7 +12,7 @@ import de.fgchamburg.vodhelper.core.project.Vod
 /**
  * One match to cut from [file] (relative to the project folder). [startMicros] is the keyframe it starts at;
  * [endMicros] the keyframe the next part starts at, or null to run to the file's end. [cutMicros] is the length
- * of the cut. [reencode]: the VOD's video settings differ from the export's, so its video is re-encoded.
+ * of the cut (to the file's end when [endMicros] is null). [reencode]: the VOD's video settings differ from the export's, so its video is re-encoded.
  */
 data class ExportSegment(
     val number: Int,
@@ -33,7 +33,7 @@ data class ExportPlan(
     val reencodedVods: List<String>,
     val description: Description,
 ) {
-    /** The cuts' total: what the written video's length is checked against. */
+    /** The cuts' total, for progress. A match to the end of its VOD counts to the file's end here; the export checks its picture's length. */
     val cutMicros: Long get() = segments.sumOf { it.cutMicros }
 }
 

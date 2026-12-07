@@ -13,7 +13,6 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import kotlin.io.path.deleteIfExists
-import kotlin.time.Duration.Companion.minutes
 
 /** Paths of the bundled ffmpeg and ffprobe. */
 data class ExportTools(val ffmpeg: String, val ffprobe: String)
@@ -49,24 +48,31 @@ class FfmpegVideoExport(
         val work = projectFolder.resolve("cache").resolve(WORK_FOLDER)
         val part = output.resolve(".$videoName.part")
         val descriptionPart = output.resolve(".$descriptionName.part")
+        // The work folder is emptied before and after; an export must never be written into it.
+        if (output.toAbsolutePath().normalize().startsWith(work.toAbsolutePath().normalize())) {
+            return ExportResult.Failed(ExportMessages.failed(ExportMessages.INSIDE_PROJECT_CACHE))
+        }
         try {
             deleteTree(work)
             Files.createDirectories(work)
             Files.createDirectories(output)
-            return write(plan, tools, projectFolder, work, part, onProgress) ?: run {
+            // Each piece's length; a match to the end of its VOD ends with its picture, not the file.
+            val cuts = mutableListOf<Long>()
+            return write(plan, tools, projectFolder, work, part, cuts, onProgress) ?: run {
                 checkInterrupted()
                 onProgress(ExportProgress.Checking)
                 val actual = lengthMillis(tools, part) ?: return ExportResult.Failed(ExportMessages.failed("The exported video can't be read."))
-                val expected = plan.cutMicros / 1000
+                val expected = cuts.sum() / 1000
                 if (!ExportCommands.lengthMatches(actual, expected, plan.segments.size)) {
                     return ExportResult.Failed(ExportMessages.wrongLength(actual, expected))
                 }
-                checkInterrupted()
                 Files.writeString(descriptionPart, plan.description.text)
                 val video = output.resolve(videoName)
                 val description = output.resolve(descriptionName)
-                move(part, video)
+                // Last chance to cancel; the description goes first, so a failed move never pairs a new video with an old description.
+                checkInterrupted()
                 move(descriptionPart, description)
+                move(part, video)
                 ExportResult.Done(video.toString(), description.toString(), actual, plan.segments.size, plan.reencodedVods)
             }
         } catch (e: IOException) {
@@ -78,13 +84,14 @@ class FfmpegVideoExport(
         }
     }
 
-    /** Cuts every match and joins them into [part]; a failure result, or null when it worked. */
+    /** Cuts every match and joins them into [part], adding each piece's length to [cuts]; a failure result, or null when it worked. */
     private fun write(
         plan: ExportPlan,
         tools: ExportTools,
         projectFolder: Path,
         work: Path,
         part: Path,
+        cuts: MutableList<Long>,
         onProgress: (ExportProgress) -> Unit,
     ): ExportResult.Failed? {
         val total = plan.cutMicros.toDouble().coerceAtLeast(1.0)
@@ -102,15 +109,22 @@ class FfmpegVideoExport(
                 ExportCommands.videoReencode(tools.ffmpeg, input, segment.startMicros, segment.endMicros, plan.video, work.resolve("$name.ts").toString())
             } else {
                 val limit = segment.endMicros?.let { end ->
-                    val probe = runner.run(ExportCommands.endPackets(tools.ffprobe, input, end), PROBE_TIMEOUT)
-                    checkInterrupted()
-                    ExportCommands.copyLimitMicros(probe.output.lines(), end)
+                    val lines = probe(ExportCommands.endPackets(tools.ffprobe, input, end)) ?: return failedProbe()
+                    ExportCommands.copyLimitMicros(lines, end)
                         ?: return ExportResult.Failed(ExportMessages.failed(ExportMessages.notACutPoint(segment.number)))
                 }
                 ExportCommands.videoCopy(tools.ffmpeg, input, segment.startMicros, limit, work.resolve("$name.ts").toString())
             }
             run(videoCommand, ExportMessages.cutting(i + 1, count)) { report(0, it) }?.let { return it }
-            val audioCommand = ExportCommands.audio(tools.ffmpeg, input, segment.startMicros, segment.endMicros, plan.audio, work.resolve("$name.flac").toString())
+            // Cut to the end of the VOD, the picture and the sound may end at different times; the sound is cut to the
+            // picture's length so every later match stays in sync.
+            val audioEnd = segment.endMicros ?: run {
+                val lines = probe(ExportCommands.pieceLength(tools.ffprobe, work.resolve("$name.ts").toString())) ?: return failedProbe()
+                val length = lines.firstNotNullOfOrNull { MediaProbe.micros(it) } ?: return failedProbe()
+                segment.startMicros + length
+            }
+            cuts += audioEnd - segment.startMicros
+            val audioCommand = ExportCommands.audio(tools.ffmpeg, input, segment.startMicros, audioEnd, plan.audio, work.resolve("$name.flac").toString())
             run(audioCommand, ExportMessages.cutting(i + 1, count)) { report(1, it) }?.let { return it }
             done += segment.cutMicros
         }
@@ -143,11 +157,18 @@ class FfmpegVideoExport(
         return ExportResult.Failed(ExportMessages.failed(ExportMessages.toolFailed(step.removeSuffix("…").lowercase(), last.lastOrNull())))
     }
 
-    private fun lengthMillis(tools: ExportTools, video: Path): Long? {
-        val result = runner.run(MediaProbe.infoCommand(tools.ffprobe, video.toString()), PROBE_TIMEOUT)
-        if (result.exitCode != 0) return null
-        return MediaProbe.parseInfo(result.output)?.durationMillis
+    private fun lengthMillis(tools: ExportTools, video: Path): Long? =
+        probe(MediaProbe.infoCommand(tools.ffprobe, video.toString()))?.let { MediaProbe.parseInfo(it.joinToString("\n"))?.durationMillis }
+
+    /** An ffprobe call's output lines; null when it fails. Streamed, so a cancel stops ffprobe before cleanup. */
+    private fun probe(command: List<String>): List<String>? {
+        val lines = mutableListOf<String>()
+        val code = runner.stream(command) { synchronized(lines) { lines += it } }
+        checkInterrupted()
+        return synchronized(lines) { lines.toList() }.takeIf { code == 0 }
     }
+
+    private fun failedProbe() = ExportResult.Failed(ExportMessages.failed("ffprobe couldn't read a video."))
 
     private fun move(from: Path, to: Path) {
         try {
@@ -169,6 +190,5 @@ class FfmpegVideoExport(
     companion object {
         const val WORK_FOLDER = "export-work"
         private const val CUT_SHARE = 0.9
-        private val PROBE_TIMEOUT = 2.minutes
     }
 }

@@ -17,6 +17,7 @@ object ExportMessages {
     const val TOOLS_CHECKING = "Still checking the video tools. Try again in a moment."
 
     const val NOTHING_TO_EXPORT = "Mark at least one match in the editor to export a video."
+    const val INSIDE_PROJECT_CACHE = "Choose a folder outside the project's cache folder."
     const val NOT_DOWNLOADED = "Download every VOD with a match before exporting."
 
     fun notACutPoint(matchNumber: Int) =
