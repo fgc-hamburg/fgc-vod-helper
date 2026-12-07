@@ -1,6 +1,9 @@
 package de.fgchamburg.vodhelper.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -28,6 +31,7 @@ import de.fgchamburg.vodhelper.core.project.DownloadState
 import de.fgchamburg.vodhelper.core.project.LoadResult
 import de.fgchamburg.vodhelper.core.project.MediaInfo
 import de.fgchamburg.vodhelper.core.project.VideoSettings
+import de.fgchamburg.vodhelper.core.description.DescriptionBuilder
 import de.fgchamburg.vodhelper.core.details.MatchDetailsEdits
 import de.fgchamburg.vodhelper.core.project.MatchDetails
 import de.fgchamburg.vodhelper.core.project.MatchField
@@ -469,6 +473,35 @@ class UiSnapshots {
         )
         snapshot(outDir, "82-editor-character-suggestions.png", height = DETAILS_HEIGHT, content = details(typing, 3, ""))
 
+        // The description section as it sits on the project screen, under the start.gg event.
+        val header = "Hamburg Weekly #13 – Street Fighter 6\nBrackets and results: https://www.start.gg/tournament/hamburg-weekly-13\n" +
+            "Thanks to everyone who came out!"
+        fun description(state: MarkState, header: String) = @Composable {
+            val p = Project(name = "Hamburg Weekly #13", vods = listOf(part1, part2, part3), matches = state.matches, descriptionHeader = header)
+            // The theme's surface stretches its child; the Box lets the section keep the project screen's width.
+            Box {
+                Column(Modifier.padding(24.dp).width(640.dp)) {
+                    DescriptionSection(p.descriptionHeader, DescriptionBuilder.build(p), {}, { true })
+                }
+            }
+        }
+        val six = marked(
+            at(0, 1_803_400) to at(0, 2_391_900),
+            at(0, 2_655_100) to at(0, 3_402_500),
+            at(0, 7_950_000) to at(0, 8_871_300),
+            at(1, 412_700) to at(1, 1_530_200),
+            at(1, 2_000_000) to at(1, 3_900_000),
+            at(2, 120_000) to at(2, 1_500_000),
+        ).let { state ->
+            val sets = listOf(0, 1, 3, 2, 4, 5)
+            state.copy(matches = state.matches.mapIndexed { i, match -> MatchDetailsEdits.picked(match, event.sets[sets[i]]) })
+        }
+        snapshot(outDir, "90-project-description.png", height = DESCRIPTION_HEIGHT, content = description(six, header))
+        val tooShort = marked(at(0, 1_803_400) to at(0, 2_391_900), at(0, 2_400_000) to at(0, 2_407_000)).let { state ->
+            state.copy(matches = state.matches.mapIndexed { i, match -> MatchDetailsEdits.picked(match, event.sets[i]) })
+        }
+        snapshot(outDir, "91-project-description-warnings.png", content = description(tooShort, header))
+
         fun editorProject(vods: List<Vod>, live: Map<String, LiveDownload> = emptyMap()) = @Composable {
             ProjectScreen(
                 Project(name = "Hamburg Weekly #13", vods = vods), projectFolder, SaveState.Saved, {}, {},
@@ -499,5 +532,8 @@ class UiSnapshots {
 
         // Four matches with names and a Missing tag, or every details field, without scrolling.
         const val DETAILS_HEIGHT = 1100
+
+        // A three-line header and six chapters, with the Copy button.
+        const val DESCRIPTION_HEIGHT = 820
     }
 }
