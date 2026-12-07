@@ -75,7 +75,8 @@ class YoutubeVideoUpload(
                         if (step.bytes > confirmed) attempt = 0
                         confirmed = step.bytes
                         onProgress(UploadProgress(step.bytes, total))
-                        sendChunk(step.bytes)
+                        // YouTube has every byte but hasn't finished: wait and ask again, within the same retries.
+                        if (step.bytes >= total) Step.Lost else sendChunk(step.bytes)
                     }
                     is Step.Finished -> return finish(step.body)
                     Step.Lost -> {

@@ -344,6 +344,26 @@ class YoutubeVideoUploadTest {
     }
 
     @Test
+    fun `youtube still busy with every byte is asked again, never sent an empty chunk`() = runTest {
+        val youtube = FakeYoutube(received = videoBytes.copyOf(), videoId = "vid7")
+        var busy = 2
+        youtube.intercept = { request ->
+            if (request.bytes == null && busy > 0) {
+                busy--
+                HttpResponse(308, "", mapOf("range" to listOf("bytes=0-614399")))
+            } else {
+                null
+            }
+        }
+
+        val result = uploader(youtube, delays = listOf(10, 20, 40)).run(record.copy(sessionUrl = "https://upload.example/saved"))
+
+        assertEquals(UploadResult.Done("vid7"), result)
+        assertEquals(List(3) { "bytes */614400" }, contentRanges(youtube.requests))
+        assertEquals(30, testScheduler.currentTime)
+    }
+
+    @Test
     fun `a finished upload without a video id stops`() = runTest {
         val youtube = FakeYoutube()
         youtube.intercept = { request -> if (request.method == "PUT") HttpResponse(200, "{}") else null }
