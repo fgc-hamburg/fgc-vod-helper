@@ -107,17 +107,23 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
      * Plays muted, jumps to [offsetMillis], waits for a picture from there, pauses, and jumps to [offsetMillis] once
      * more, so the picture of that time is on screen. Jumping only while paused can leave an old picture on screen:
      * right after opening, and now and then later on (libVLC 3 stops drawing paused jumps; playing briefly cures it).
-     * Blocks the calling (playback) thread for that; sound stays off until the picture is in place.
+     * That last paused jump can go undrawn too, leaving a later frame from the brief playing on screen, so it is
+     * repeated (at most [PAUSED_OPEN_ATTEMPTS] times) until it shows a new picture. Blocks the calling (playback)
+     * thread for that; sound stays off until the picture is in place.
      */
     private fun showPausedAt(offsetMillis: Long) {
         vlc.libvlc_audio_set_mute(player, 1)
-        vlc.libvlc_media_player_play(player)
-        waitForState(STATE_PLAYING)
-        vlc.libvlc_media_player_set_time(player, offsetMillis)
-        val shown = shownCount
-        waitUntil { shownCount > shown && (timeMillis ?: 0) >= offsetMillis - 100 }
-        pause()
-        vlc.libvlc_media_player_set_time(player, offsetMillis)
+        for (attempt in 1..PAUSED_OPEN_ATTEMPTS) {
+            vlc.libvlc_media_player_play(player)
+            waitForState(STATE_PLAYING)
+            vlc.libvlc_media_player_set_time(player, offsetMillis)
+            val shown = shownCount
+            waitUntil { shownCount > shown && (timeMillis ?: 0) >= offsetMillis - 100 }
+            pause()
+            val paused = frameCount
+            vlc.libvlc_media_player_set_time(player, offsetMillis)
+            if (waitUntil(PAUSED_PICTURE_NANOS) { frameCount > paused }) break
+        }
         vlc.libvlc_audio_set_mute(player, 0)
     }
 
@@ -185,6 +191,7 @@ class LibVlcPlayer(private val vlc: LibVlc, extraArgs: List<String> = emptyList(
         private const val OPEN_TIMEOUT_NANOS = 3_000_000_000L
         private const val FRAMES_SETTLED_NANOS = 150_000_000L
         private const val PAUSED_PICTURE_NANOS = 300_000_000L
+        private const val PAUSED_OPEN_ATTEMPTS = 3
 
         /** Fixed engine settings, so playback is the same on every machine (no user VLC settings). */
         val ARGS = listOf(
