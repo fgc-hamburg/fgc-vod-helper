@@ -30,6 +30,13 @@ import de.fgchamburg.vodhelper.core.download.DownloadMessages
 import de.fgchamburg.vodhelper.core.download.DownloadQueue
 import de.fgchamburg.vodhelper.core.download.DownloadStatus
 import de.fgchamburg.vodhelper.core.download.VodFetcher
+import de.fgchamburg.vodhelper.core.export.ExportMessages
+import de.fgchamburg.vodhelper.core.export.ExportPlanner
+import de.fgchamburg.vodhelper.core.export.ExportProgress
+import de.fgchamburg.vodhelper.core.project.ExportRecord
+import de.fgchamburg.vodhelper.core.export.ExportRequest
+import de.fgchamburg.vodhelper.core.export.ExportResult
+import de.fgchamburg.vodhelper.core.export.VideoExport
 import de.fgchamburg.vodhelper.core.marking.CutPoints
 import de.fgchamburg.vodhelper.core.marking.MarkMessages
 import de.fgchamburg.vodhelper.core.marking.MarkState
@@ -45,6 +52,7 @@ import de.fgchamburg.vodhelper.core.project.ProjectMessages
 import de.fgchamburg.vodhelper.core.project.ProjectSession
 import de.fgchamburg.vodhelper.core.project.ProjectStore
 import de.fgchamburg.vodhelper.core.project.SaveState
+import de.fgchamburg.vodhelper.core.project.ToolVersion
 import de.fgchamburg.vodhelper.core.settings.AppSettings
 import de.fgchamburg.vodhelper.core.settings.RecentProject
 import de.fgchamburg.vodhelper.core.settings.RecentProjects
@@ -64,10 +72,12 @@ import de.fgchamburg.vodhelper.core.vods.VodSelection
 import java.nio.file.Path
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 enum class Screen { SETUP, HOME, SETTINGS, NEW_PROJECT, PROJECT, PICK_VODS, EDITOR }
@@ -102,6 +112,9 @@ fun AppRoot(
     // A downloaded VOD's keyframes in microseconds, read or rebuilt (blocking); null when they can't be found.
     keyframes: (folder: String, vod: TimelineVod) -> List<Long>? = { _, _ -> null },
     copyText: TextCopier = SystemTextCopier,
+    // Null where exporting isn't needed (tests); hides the export section.
+    export: VideoExport? = null,
+    openFolder: FolderOpener = SystemFolderOpener,
 ) {
     val initialSettings = remember { settings.load() }
     var screen by remember { mutableStateOf(if (initialSettings.setupDone) Screen.HOME else Screen.SETUP) }
@@ -141,6 +154,8 @@ fun AppRoot(
     // The match whose details panel is open in the editor, and that panel's start.gg search.
     var detailsIndex by remember { mutableStateOf<Int?>(null) }
     var setQuery by remember { mutableStateOf("") }
+    var exportState by remember { mutableStateOf<ExportState>(ExportState.Idle) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     val startgg = accounts.filterIsInstance<StartggAccount>().firstOrNull()
     val scope = rememberCoroutineScope()
 
@@ -187,9 +202,16 @@ fun AppRoot(
         }
     }
 
+    // A running export is stopped; it removes what it wrote.
+    fun stopExport() {
+        exportJob?.cancel()
+        exportState = ExportState.Idle
+    }
+
     fun startSession(folder: String, opened: Project) {
         val open = ProjectSession(projects, folder, opened)
         closeEditor()
+        stopExport()
         queue?.stop()?.let { queueStopped = it }
         session = open
         project = opened
@@ -301,6 +323,59 @@ fun AppRoot(
                     screen = Screen.EDITOR
                 }
                 .onFailure { editorNotice = PlayerMessages.unavailable(it.message ?: "unknown error") }
+        }
+    }
+
+    // Asks for a folder, then exports there off the UI thread. The tools are checked first; their versions and
+    // the finished export are saved in the project.
+    fun startExport(open: ProjectSession, current: Project) {
+        val run = export ?: return
+        if (exportState is ExportState.Running) return
+        val report = tools
+        if (report == null) {
+            exportState = ExportState.Finished(ExportMessages.TOOLS_CHECKING, error = true)
+            return
+        }
+        val versions = try {
+            listOf(VideoTool.FFMPEG, VideoTool.FFPROBE).map { ToolVersion(it.label, report.require(it)) }
+        } catch (e: VideoToolUnavailableException) {
+            exportState = ExportState.Finished(e.message ?: "", error = true)
+            return
+        }
+        val startIn = current.lastExport?.video?.let { Path.of(it).parent?.toString() } ?: open.folder
+        // The system dialog is modal, so it is called straight from the click.
+        val folder = pickFolder.pick(ExportMessages.CHOOSE_FOLDER_TITLE, startIn) ?: return
+        val request = ExportRequest(open.folder, current, folder)
+        val progress = MutableStateFlow<ExportProgress>(ExportProgress.Preparing)
+        exportState = ExportState.Running(progress.value)
+        // A cancelled export may still be removing its pieces; the next one waits, so they never share the work folder.
+        val previous = exportJob
+        exportJob = scope.launch {
+            previous?.join()
+            val watch = launch { progress.collect { exportState = ExportState.Running(it) } }
+            val result = try {
+                runInterruptible(Dispatchers.IO) { run.export(request) { progress.value = it } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ExportResult.Failed(ExportMessages.failed(e.message ?: "unknown error"))
+            } finally {
+                watch.cancel()
+            }
+            if (session !== open) return@launch
+            exportState = when (result) {
+                is ExportResult.Failed -> ExportState.Finished(result.message, error = true)
+                is ExportResult.Done -> {
+                    val record = ExportRecord(result.video, result.lengthMillis, result.reencodedVods)
+                    project = project?.copy(toolVersions = versions, lastExport = record)
+                    saveChange(open) { it.copy(toolVersions = versions, lastExport = record) }
+                    ExportState.Finished(
+                        ExportMessages.done(Path.of(result.video).fileName.toString(), result.lengthMillis, result.matches),
+                        note = ExportMessages.reencoded(result.reencodedVods.map { id -> current.vods.indexOfFirst { it.id == id } }),
+                        video = result.video,
+                    )
+                }
+            }
         }
     }
 
@@ -464,6 +539,7 @@ fun AppRoot(
                         },
                         onClose = {
                             closeEditor()
+                            stopExport()
                             queue?.stop()?.let { queueStopped = it }
                             queue = null
                             downloadNotice = null
@@ -565,6 +641,27 @@ fun AppRoot(
                                 },
                                 onCopy = { copyText.copy(description.text) },
                             )
+                        },
+                        exportSection = {
+                            if (export != null) {
+                                ExportSection(
+                                    title = current.exportTitle,
+                                    placeholder = current.name,
+                                    onTitleChange = { title ->
+                                        // The text field follows the keys at once; the save is queued right now.
+                                        project = project?.copy(exportTitle = title)
+                                        saveChange(open) { it.copy(exportTitle = title) }
+                                    },
+                                    state = exportState,
+                                    blocked = ExportPlanner.blocker(current),
+                                    onSaveLocally = { startExport(open, current) },
+                                    onCancel = {
+                                        exportJob?.cancel()
+                                        exportState = ExportState.Finished(ExportMessages.CANCELLED)
+                                    },
+                                    onShowInFolder = openFolder::show,
+                                )
+                            }
                         },
                     )
                 }

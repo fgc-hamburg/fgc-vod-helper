@@ -74,6 +74,9 @@ import java.io.File
 import java.time.ZoneId
 import java.nio.file.Path
 import javax.imageio.ImageIO
+import de.fgchamburg.vodhelper.core.export.ExportMessages
+import de.fgchamburg.vodhelper.core.export.ExportNames
+import de.fgchamburg.vodhelper.core.export.ExportProgress
 import kotlin.test.Test
 
 /** Renders the screens to PNGs for PR descriptions. Only runs when `ui.snapshots.dir` is set (make ui-snapshots). */
@@ -501,6 +504,36 @@ class UiSnapshots {
             state.copy(matches = state.matches.mapIndexed { i, match -> MatchDetailsEdits.picked(match, event.sets[i]) })
         }
         snapshot(outDir, "91-project-description-warnings.png", content = description(tooShort, header))
+
+        // The export section as it sits on the project screen, under the description.
+        fun exportSection(title: String, state: ExportState, blocked: String? = null) = @Composable {
+            Box {
+                Column(Modifier.padding(24.dp).width(640.dp)) {
+                    ExportSection(title, "Hamburg Weekly #13", {}, state, blocked, {}, {}, {})
+                }
+            }
+        }
+        val exportTitle = "Hamburg Weekly #13 – Street Fighter 6"
+        val exported = Project(name = "Hamburg Weekly #13", vods = listOf(part1, part2, part3), matches = six.matches)
+        val exportedLength = DescriptionBuilder.build(exported).chapters.sumOf { it.lengthMillis }
+        snapshot(outDir, "100-export-ready.png", content = exportSection("", ExportState.Idle))
+        snapshot(outDir, "101-export-running.png", content = exportSection(exportTitle, ExportState.Running(ExportProgress.Cutting(3, 6, 0.42))))
+        snapshot(
+            outDir, "102-export-done.png",
+            content = exportSection(
+                exportTitle,
+                ExportState.Finished(
+                    ExportMessages.done("${ExportNames.fileBase(exportTitle)}.mp4", exportedLength, six.matches.size),
+                    note = ExportMessages.reencoded(listOf(2)),
+                    video = "/Users/fgc/Videos/Hamburg Weekly #13 – Street Fighter 6.mp4",
+                ),
+            ),
+        )
+        snapshot(outDir, "103-export-not-ready.png", content = exportSection("", ExportState.Idle, ExportMessages.NOT_DOWNLOADED))
+        snapshot(
+            outDir, "104-export-failed.png",
+            content = exportSection(exportTitle, ExportState.Finished(ExportMessages.wrongLength(exportedLength - 4_000, exportedLength), error = true)),
+        )
 
         fun editorProject(vods: List<Vod>, live: Map<String, LiveDownload> = emptyMap()) = @Composable {
             ProjectScreen(

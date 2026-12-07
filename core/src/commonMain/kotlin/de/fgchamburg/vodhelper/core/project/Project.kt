@@ -3,7 +3,7 @@ package de.fgchamburg.vodhelper.core.project
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-const val PROJECT_SCHEMA_VERSION = 4
+const val PROJECT_SCHEMA_VERSION = 5
 
 /** Everything kept in a project's project.json. Property order is the order written to the file. */
 @Serializable
@@ -15,7 +15,10 @@ data class Project(
     val matches: List<Match> = emptyList(),
     val descriptionHeader: String = "",
     val exportTitle: String = "",
+    /** The bundled tools used for the last export, in [de.fgchamburg.vodhelper.core.tools.VideoTool] order. */
     val toolVersions: List<ToolVersion> = emptyList(),
+    /** The last finished export; null until one finishes. Added in schema 5. */
+    val lastExport: ExportRecord? = null,
 )
 
 @Serializable
@@ -123,3 +126,10 @@ data class Match(
 
 @Serializable
 data class ToolVersion(val tool: String, val version: String)
+
+/**
+ * A finished export: [video] is the written file's absolute path, [lengthMillis] its checked length.
+ * [reencodedVods]: VODs whose matches were re-encoded to match the others' settings, in project order.
+ */
+@Serializable
+data class ExportRecord(val video: String, val lengthMillis: Long, val reencodedVods: List<String> = emptyList())

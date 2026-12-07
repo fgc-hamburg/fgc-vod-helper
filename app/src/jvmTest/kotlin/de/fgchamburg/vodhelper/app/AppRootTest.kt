@@ -92,6 +92,13 @@ import de.fgchamburg.vodhelper.core.tools.ToolStatus
 import de.fgchamburg.vodhelper.core.tools.VideoTool
 import de.fgchamburg.vodhelper.core.tools.VideoToolsReport
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
+import de.fgchamburg.vodhelper.core.export.ExportMessages
+import de.fgchamburg.vodhelper.core.export.ExportProgress
+import de.fgchamburg.vodhelper.core.export.ExportRequest
+import de.fgchamburg.vodhelper.core.export.ExportResult
+import de.fgchamburg.vodhelper.core.export.VideoExport
+import de.fgchamburg.vodhelper.core.project.ExportRecord
+import de.fgchamburg.vodhelper.core.project.ToolVersion
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -1182,5 +1189,103 @@ class AppRootTest {
         onNodeWithTag("editor").performKeyInput { pressKey(Key.I) }
 
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("pending-start").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private val exportRequests: MutableList<ExportRequest> = CopyOnWriteArrayList()
+    private val shown = mutableListOf<String>()
+
+    private fun ComposeUiTest.openForExport(project: Project, export: VideoExport, tools: VideoToolsReport = readyTools) {
+        readyForProjects(listOf(RecentProject("/p/Weekly", "Weekly")))
+        projects.projects["/p/Weekly"] = project
+        setContent {
+            AppRoot(
+                info, tools, accounts, settings, projects, FolderPicker { _, _ -> "/videos" }, saves, browser,
+                channelVideos = channel, clock = Clock { now }, zone = ZoneId.of("Europe/Berlin"),
+                export = export, openFolder = { shown += it },
+            )
+        }
+        waitForStatuses()
+        openRecent("Weekly")
+    }
+
+    private val exportable = Project(
+        name = "Weekly",
+        vods = listOf(v3.copy(download = DownloadState.DONE)),
+        matches = listOf(Match(VodPosition("3", 10_000), VodPosition("3", 70_000))),
+    )
+
+    @Test
+    fun `save locally exports to the picked folder and saves the title`() = runComposeUiTest {
+        openForExport(exportable, VideoExport { request, onProgress ->
+            exportRequests += request
+            onProgress(ExportProgress.Cutting(1, 1, 0.5))
+            ExportResult.Done("/videos/Weekly 13.mp4", "/videos/Weekly 13-description.txt", 60_000, 1, emptyList())
+        })
+
+        onNodeWithTag("export-title").performScrollTo().performTextInput("Weekly 13")
+        onNodeWithTag("export-save").performScrollTo().performClick()
+
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("export-show").fetchSemanticsNodes().isNotEmpty() }
+        val request = exportRequests.single()
+        assertEquals("/videos", request.outputFolder)
+        assertEquals("/p/Weekly", request.projectFolder)
+        assertEquals("Weekly 13", request.title)
+        onNodeWithTag("export-message").assertTextEquals(ExportMessages.done("Weekly 13.mp4", 60_000, 1))
+        saves.awaitIdle()
+        val stored = projects.projects["/p/Weekly"]!!
+        assertEquals("Weekly 13", stored.exportTitle)
+        assertEquals(ExportRecord("/videos/Weekly 13.mp4", 60_000), stored.lastExport)
+        assertEquals(listOf(ToolVersion("ffmpeg", "1"), ToolVersion("ffprobe", "1")), stored.toolVersions)
+
+        onNodeWithTag("export-show").performScrollTo().performClick()
+
+        assertEquals(listOf("/videos/Weekly 13.mp4"), shown)
+    }
+
+    @Test
+    fun `cancel stops the export`() = runComposeUiTest {
+        val stopped = CompletableDeferred<Unit>()
+        openForExport(exportable, VideoExport { _, onProgress ->
+            onProgress(ExportProgress.Joining(0.95))
+            try {
+                Thread.sleep(60_000)
+            } catch (e: InterruptedException) {
+                stopped.complete(Unit)
+                throw e
+            }
+            error("not cancelled")
+        })
+
+        onNodeWithTag("export-save").performScrollTo().performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(ExportMessages.JOINING).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("export-cancel").performScrollTo().performClick()
+
+        waitUntil(timeoutMillis = 5_000) { stopped.isCompleted }
+        onNodeWithTag("export-message").assertTextEquals(ExportMessages.CANCELLED)
+        onNodeWithTag("export-save").assertExists()
+        saves.awaitIdle()
+        assertNull(projects.projects["/p/Weekly"]!!.lastExport)
+    }
+
+    @Test
+    fun `export says why it can't start`() = runComposeUiTest {
+        val noFfmpeg = VideoToolsReport(readyTools.statuses + (VideoTool.FFMPEG to ToolStatus.Missing("/tools/ffmpeg")))
+        openForExport(exportable, VideoExport { request, _ ->
+            exportRequests += request
+            ExportResult.Failed("unexpected")
+        }, noFfmpeg)
+
+        onNodeWithTag("export-save").performScrollTo().performClick()
+
+        onNodeWithTag("export-message").assertTextEquals(ToolMessages.stepBlocked(VideoTool.FFMPEG, ToolStatus.Missing("/tools/ffmpeg")))
+        assertEquals(emptyList(), exportRequests)
+    }
+
+    @Test
+    fun `export waits for a match`() = runComposeUiTest {
+        openForExport(exportable.copy(matches = emptyList()), VideoExport { _, _ -> ExportResult.Failed("unexpected") })
+
+        onNodeWithTag("export-save").performScrollTo().assertIsNotEnabled()
+        onNodeWithTag("export-blocked").assertTextEquals(ExportMessages.NOTHING_TO_EXPORT)
     }
 }
