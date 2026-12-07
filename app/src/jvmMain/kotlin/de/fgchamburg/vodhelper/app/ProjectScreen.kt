@@ -57,6 +57,7 @@ fun ProjectScreen(
     // Why the editor didn't open (e.g. the video player is missing); shown in the error colour.
     editorNotice: String? = null,
     eventSection: @Composable () -> Unit = {},
+    descriptionSection: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -81,6 +82,7 @@ fun ProjectScreen(
             VodsSection(vods, thumbnails, onPickVods, downloads, onDownloadAction, onDownloadAll, downloadNotice, showCloseHint)
             if (vods.isNotEmpty()) EditorEntry(editorReady, onOpenEditor, editorNotice)
             eventSection()
+            descriptionSection()
         }
     }
     diskWarning?.let {
