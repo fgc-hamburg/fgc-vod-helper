@@ -4,7 +4,7 @@ Desktop app for macOS and Windows that turns our Twitch tournament VODs into one
 
 ## Install
 
-Download the latest installer from the [GitHub Releases page](https://github.com/fgc-hamburg/fgc-vod-helper/releases): `.dmg` for Mac, `.msi` for Windows.
+Download the latest installer from the [GitHub Releases page](https://github.com/fgc-hamburg/fgc-vod-helper/releases): `-apple-silicon.dmg` for Macs with an M-series chip, `-intel.dmg` for Intel Macs (Apple menu → About This Mac shows which), `.msi` for Windows.
 
 The installers are not signed yet. So the first time you open the app:
 
@@ -106,7 +106,7 @@ On macOS, the first check after installing can take about 25 seconds while the s
 1. Merge everything you want to release into `main`.
 2. Set the new version in `gradle.properties` (`app.version=1.2.3`) through a pull request, and merge it.
 3. On an up-to-date `main`, run `make release` (it uses `app.version`; or pass `VERSION=1.2.3`).
-4. GitHub builds the Mac and Windows installers and publishes them on the Releases page as `fgc-vod-helper-<version>.dmg` and `.msi`. Follow it under the repo's Actions tab.
+4. GitHub builds the Mac and Windows installers and publishes them on the Releases page as `fgc-vod-helper-<version>-apple-silicon.dmg`, `fgc-vod-helper-<version>-intel.dmg` and `fgc-vod-helper-<version>.msi`. Follow it under the repo's Actions tab.
 
 Versions look like `1.2.3`, and the first number must be 1 or higher (Mac installers require it).
 
