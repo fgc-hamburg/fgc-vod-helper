@@ -3,7 +3,7 @@ package de.fgchamburg.vodhelper.core.project
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-const val PROJECT_SCHEMA_VERSION = 5
+const val PROJECT_SCHEMA_VERSION = 6
 
 /** Everything kept in a project's project.json. Property order is the order written to the file. */
 @Serializable
@@ -19,6 +19,8 @@ data class Project(
     val toolVersions: List<ToolVersion> = emptyList(),
     /** The last finished export; null until one finishes. Added in schema 5. */
     val lastExport: ExportRecord? = null,
+    /** An upload to YouTube that was started; null until one is. Added in schema 6. */
+    val upload: UploadRecord? = null,
 )
 
 @Serializable
@@ -133,3 +135,24 @@ data class ToolVersion(val tool: String, val version: String)
  */
 @Serializable
 data class ExportRecord(val video: String, val lengthMillis: Long, val reencodedVods: List<String> = emptyList())
+
+@Serializable
+enum class Visibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("unlisted") UNLISTED,
+    @SerialName("public") PUBLIC,
+}
+
+/**
+ * An upload of an exported [video] (absolute path) with its [description] file (absolute path) and [title].
+ * [sessionUrl]: YouTube's resumable upload address once the upload started (not a sign-in token); [videoId] once YouTube has the whole video.
+ */
+@Serializable
+data class UploadRecord(
+    val video: String,
+    val description: String,
+    val title: String,
+    val visibility: Visibility = Visibility.PRIVATE,
+    val sessionUrl: String? = null,
+    val videoId: String? = null,
+)

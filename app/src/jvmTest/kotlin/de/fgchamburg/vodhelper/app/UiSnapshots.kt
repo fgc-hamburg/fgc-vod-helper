@@ -54,6 +54,10 @@ import de.fgchamburg.vodhelper.core.twitch.TwitchMessages
 import de.fgchamburg.vodhelper.core.twitch.TwitchSignInState
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateState
+import de.fgchamburg.vodhelper.core.project.Visibility
+import de.fgchamburg.vodhelper.core.youtube.UploadMessages
+import de.fgchamburg.vodhelper.core.youtube.UploadProgress
+import de.fgchamburg.vodhelper.core.youtube.UploadProtocol
 import de.fgchamburg.vodhelper.core.youtube.YoutubeMessages
 import de.fgchamburg.vodhelper.core.youtube.YoutubeSignInState
 import de.fgchamburg.vodhelper.core.project.Vod
@@ -534,6 +538,41 @@ class UiSnapshots {
             outDir, "104-export-failed.png",
             content = exportSection(exportTitle, ExportState.Finished(ExportMessages.wrongLength(exportedLength - 4_000, exportedLength), error = true)),
         )
+
+        // The same section with uploading to YouTube offered.
+        fun uploadSection(state: ExportState, visibility: Visibility = Visibility.PRIVATE, uploadBlocked: String? = null) = @Composable {
+            Box {
+                Column(Modifier.padding(24.dp).width(640.dp)) {
+                    ExportSection(
+                        exportTitle, "Hamburg Weekly #13", {}, state, null, {}, {}, {},
+                        visibility = visibility, onUpload = {}, uploadBlocked = uploadBlocked,
+                    )
+                }
+            }
+        }
+        val exportedVideo = "/Users/fgc/Videos/Hamburg Weekly #13 – Street Fighter 6.mp4"
+        snapshot(outDir, "110-upload-ready.png", content = uploadSection(ExportState.Idle))
+        snapshot(outDir, "111-upload-connect-first.png", content = uploadSection(ExportState.Finished(UploadMessages.CONNECT_FIRST)))
+        snapshot(outDir, "112-uploading.png", content = uploadSection(ExportState.Uploading(UploadProgress(3_435_973_837, 10_522_669_876))))
+        snapshot(
+            outDir, "113-uploaded.png",
+            content = uploadSection(
+                ExportState.Finished(
+                    UploadMessages.done(exportTitle, Visibility.PRIVATE),
+                    studioUrl = UploadProtocol.studioUrl("dQw4w9WgXcQ"),
+                    video = exportedVideo,
+                ),
+            ),
+        )
+        snapshot(
+            outDir, "114-upload-quota.png",
+            content = uploadSection(ExportState.Finished(UploadMessages.QUOTA_EXCEEDED, error = true, resumable = true, video = exportedVideo)),
+        )
+        snapshot(
+            outDir, "115-upload-not-finished.png",
+            content = uploadSection(ExportState.Finished(UploadMessages.notFinished(exportTitle), resumable = true, video = exportedVideo)),
+        )
+        snapshot(outDir, "116-upload-not-available.png", content = uploadSection(ExportState.Idle, uploadBlocked = UploadMessages.NOT_AVAILABLE))
 
         fun editorProject(vods: List<Vod>, live: Map<String, LiveDownload> = emptyMap()) = @Composable {
             ProjectScreen(

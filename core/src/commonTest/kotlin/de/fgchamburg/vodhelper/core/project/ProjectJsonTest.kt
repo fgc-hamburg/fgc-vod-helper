@@ -42,7 +42,7 @@ class ProjectJsonTest {
     // Written by hand from the field order in the plan, not generated from the code.
     private val sampleGolden = """
 {
-    "schemaVersion": 5,
+    "schemaVersion": 6,
     "name": "Hamburg Weekly #12",
     "vods": [
         {
@@ -143,7 +143,8 @@ class ProjectJsonTest {
         "reencodedVods": [
             "2301234567"
         ]
-    }
+    },
+    "upload": null
 }
 """.trimStart()
 
@@ -156,7 +157,7 @@ class ProjectJsonTest {
     fun `a new project writes every field`() {
         val expected = """
 {
-    "schemaVersion": 5,
+    "schemaVersion": 6,
     "name": "Hamburg Weekly #12",
     "vods": [],
     "startggEvent": null,
@@ -164,7 +165,8 @@ class ProjectJsonTest {
     "descriptionHeader": "",
     "exportTitle": "",
     "toolVersions": [],
-    "lastExport": null
+    "lastExport": null,
+    "upload": null
 }
 """.trimStart()
         assertEquals(expected, ProjectJson.encode(Project(name = "Hamburg Weekly #12")))
@@ -184,7 +186,7 @@ class ProjectJsonTest {
 
     @Test
     fun `a newer schema version is refused`() {
-        assertEquals(ProjectDecodeResult.TooNew, ProjectJson.decode("""{"schemaVersion": 6, "name": "x"}"""))
+        assertEquals(ProjectDecodeResult.TooNew, ProjectJson.decode("""{"schemaVersion": 7, "name": "x"}"""))
     }
 
     @Test
@@ -195,7 +197,7 @@ class ProjectJsonTest {
         assertEquals("", result.project.vods.single().thumbnailUrl)
         // Saved again, it is a current-version file, so an older app says "update the app" instead of "damaged".
         assertEquals(PROJECT_SCHEMA_VERSION, result.project.schemaVersion)
-        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 5,"))
+        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 6,"))
     }
 
     @Test
@@ -207,7 +209,7 @@ class ProjectJsonTest {
             result.project.vods,
         )
         assertEquals(PROJECT_SCHEMA_VERSION, result.project.schemaVersion)
-        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 5,"))
+        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 6,"))
     }
 
     @Test
@@ -217,6 +219,34 @@ class ProjectJsonTest {
         assertEquals(null, result.project.lastExport)
         assertEquals(listOf(ToolVersion("ffmpeg", "8.1.2")), result.project.toolVersions)
         assertEquals(PROJECT_SCHEMA_VERSION, result.project.schemaVersion)
+    }
+
+    @Test
+    fun `a schema 5 file loads without an upload`() {
+        val v5 = """{"schemaVersion": 5, "name": "x", "lastExport": {"video": "/v/x.mp4", "lengthMillis": 5}}"""
+        val result = assertIs<ProjectDecodeResult.Ok>(ProjectJson.decode(v5))
+        assertEquals(ExportRecord("/v/x.mp4", 5), result.project.lastExport)
+        assertEquals(null, result.project.upload)
+        assertEquals(PROJECT_SCHEMA_VERSION, result.project.schemaVersion)
+        assertTrue(ProjectJson.encode(result.project).contains("\"schemaVersion\": 6,"))
+    }
+
+    @Test
+    fun `an upload record round trips with every field`() {
+        val project = Project(
+            name = "x",
+            upload = UploadRecord(
+                video = "/v/Weekly.mp4",
+                description = "/v/Weekly-description.txt",
+                title = "Weekly",
+                visibility = Visibility.UNLISTED,
+                sessionUrl = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=abc",
+                videoId = "dQw4w9WgXcQ",
+            ),
+        )
+        val text = ProjectJson.encode(project)
+        assertTrue(text.contains("\"visibility\": \"unlisted\""))
+        assertEquals(ProjectDecodeResult.Ok(project), ProjectJson.decode(text))
     }
 
     @Test

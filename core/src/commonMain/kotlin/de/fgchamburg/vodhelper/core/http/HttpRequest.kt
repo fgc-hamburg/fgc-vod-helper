@@ -5,6 +5,8 @@ data class HttpRequest(
     val url: String,
     val headers: List<Pair<String, String>> = emptyList(),
     val body: String? = null,
+    /** A raw body, sent instead of [body] when set. */
+    val bytes: ByteArray? = null,
 ) {
     /** Headers and body can hold secrets, so they are never printed. */
     override fun toString(): String = "HttpRequest($method $url)"

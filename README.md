@@ -83,6 +83,10 @@ If the build has no Google keys, the YouTube row says "Not available in this bui
 
 The full step-by-step guide is in Linear: [Setup: Google Cloud project for YouTube uploads](https://linear.app/xunfosechunfos/document/setup-google-cloud-project-for-youtube-uploads-dcad0e646e01).
 
+### Uploading
+
+In a project's Export section, **Upload to YouTube** exports the video and description to a folder you pick (they stay there), then uploads the video with the title and description. Private is picked by default. An upload that stops (lost connection, Pause, app closed) resumes from where YouTube stopped with **Resume upload**. The upload address is saved in `project.json`, but sign-in tokens never are. Each upload uses about 1600 of the project's 10,000 daily quota units, so about 6 uploads a day. When the quota is used up, the app says so and the upload can be resumed the next day.
+
 ## Bundled video tools
 
 The app ships with the video tools it needs, so nobody has to install them:

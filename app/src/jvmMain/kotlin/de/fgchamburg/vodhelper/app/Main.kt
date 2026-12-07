@@ -30,6 +30,7 @@ import de.fgchamburg.vodhelper.core.settings.FileSettingsStore
 import de.fgchamburg.vodhelper.core.startgg.StartggApi
 import de.fgchamburg.vodhelper.core.twitch.TwitchAccount
 import de.fgchamburg.vodhelper.core.twitch.TwitchAuth
+import de.fgchamburg.vodhelper.core.twitch.TokenResult
 import de.fgchamburg.vodhelper.core.tools.GitHubYtDlpReleases
 import de.fgchamburg.vodhelper.core.tools.HostOs
 import de.fgchamburg.vodhelper.core.tools.SystemProcessRunner
@@ -44,10 +45,13 @@ import de.fgchamburg.vodhelper.core.tools.YtDlpGate
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateResult
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdateStore
 import de.fgchamburg.vodhelper.core.tools.YtDlpUpdater
+import de.fgchamburg.vodhelper.core.youtube.YoutubeAccount
 import de.fgchamburg.vodhelper.core.youtube.YoutubeAuth
+import de.fgchamburg.vodhelper.core.youtube.YoutubeVideoUpload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.file.Path
+import java.time.Duration
 import kotlin.system.exitProcess
 
 // yt-dlp updated from Settings lives in the app-data folder; the bundled copy stays as the fallback.
@@ -88,6 +92,16 @@ fun main(args: Array<String>) {
     }
     val accounts = Accounts.create(info, KeyringSecretStore(), twitchAuth, StartggApi(http), youtubeAuth)
     val channelVideos = accounts.filterIsInstance<TwitchAccount>().firstOrNull()?.let { TwitchVideos(it, http) }
+    val youtube = accounts.filterIsInstance<YoutubeAccount>().firstOrNull()
+    // Always set: a build without Google keys shows Upload switched off with the reason. Its own HTTP client has a
+    // long timeout, because sending one 8 MiB chunk on a slow line takes longer than the default 30 seconds.
+    val upload = YoutubeVideoUpload(JdkHttpClient(Duration.ofMinutes(10)), tokens = { force ->
+        when {
+            youtube == null -> TokenResult.NotConnected
+            force -> youtube.forceRefresh()
+            else -> youtube.accessToken()
+        }
+    })
     val thumbnails = HttpThumbnailLoader()
     val settings = FileSettingsStore(AppDataDir.current())
     val projects = FileProjectStore()
@@ -141,6 +155,7 @@ fun main(args: Array<String>) {
                     KeyframeCache.readOrBuild(project, vod.vodId, project.resolve(vod.localFile), downloadTools()?.ffprobe, SystemProcessRunner())
                 },
                 export = FfmpegVideoExport(::exportTools, SystemProcessRunner()),
+                upload = upload,
             )
         }
     }
