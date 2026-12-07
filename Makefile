@@ -23,6 +23,11 @@ APP := fgc-vod-helper
 APP_VERSION := $(shell sed -n 's/^app\.version[[:space:]]*=//p' gradle.properties | tr -d '[:space:]')
 override VERSION := $(if $(filter command line,$(origin VERSION)),$(VERSION),$(APP_VERSION))
 BINARIES := app/build/compose/binaries/main
+# A Mac installer only runs on the kind of processor that built it (its Java and video tools
+# are built for one), so its name says which: fgc-vod-helper-1.2.3-apple-silicon.dmg / -intel.dmg.
+ifneq ($(OS),Windows_NT)
+INSTALLER_SUFFIX := $(if $(filter Darwin,$(shell uname -s)),$(if $(filter arm64,$(shell uname -m)),-apple-silicon,-intel))
+endif
 
 # Local keys from .env (created by `make setup`) are passed to Gradle as
 # environment variables. In CI they come from GitHub Actions secrets instead.
@@ -73,7 +78,7 @@ package: ## Build this OS's installer into a fresh dist/ — make package [VERSI
 	rm -rf $(DIST) $(BINARIES)
 	$(GRADLE) packageDistributionForCurrentOS -Papp.version=$(VERSION)
 	@mkdir -p $(DIST)
-	@n=0; while IFS= read -r -d '' f; do cp "$$f" "$(DIST)/$(APP)-$(VERSION).$${f##*.}"; n=$$((n+1)); done < \
+	@n=0; while IFS= read -r -d '' f; do cp "$$f" "$(DIST)/$(APP)-$(VERSION)$(INSTALLER_SUFFIX).$${f##*.}"; n=$$((n+1)); done < \
 		<(find $(BINARIES) \( -name '*-$(VERSION).dmg' -o -name '*-$(VERSION).msi' \) -print0); \
 		[ $$n -eq 1 ] || { echo "Expected 1 installer in $(BINARIES), found $$n"; exit 1; }
 	@ls -1 $(DIST)

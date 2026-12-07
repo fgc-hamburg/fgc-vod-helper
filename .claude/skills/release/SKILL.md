@@ -5,7 +5,7 @@ description: Use when asked to release, publish, ship, cut or tag a new version 
 
 # Release the app
 
-A release is a `v<x.y.z>` tag on `main`. The tag starts `.github/workflows/release.yml`, which builds the Mac (`.dmg`) and Windows (`.msi`) installers and publishes a GitHub Release with generated notes. `make release` creates and pushes the tag; nothing else is needed.
+A release is a `v<x.y.z>` tag on `main`. The tag starts `.github/workflows/release.yml`, which builds the Mac (Apple Silicon and Intel `.dmg`) and Windows (`.msi`) installers and publishes a GitHub Release with generated notes. `make release` creates and pushes the tag; nothing else is needed.
 
 Version rules: `x.y.z`, first number 1–255, second 0–255, third 0–65535 (installer limits). `app.version` in `gradle.properties` is the only place the version lives.
 
@@ -52,7 +52,7 @@ gh run watch "$id" --interval 30 --exit-status
 gh release view v<x.y.z> --json url,assets -q '.url, (.assets[].name)'
 ```
 
-Done when the release has exactly `fgc-vod-helper-<x.y.z>.dmg` and `fgc-vod-helper-<x.y.z>.msi`.
+Done when the release has exactly `fgc-vod-helper-<x.y.z>-apple-silicon.dmg`, `fgc-vod-helper-<x.y.z>-intel.dmg` and `fgc-vod-helper-<x.y.z>.msi`.
 
 If a job fails: `gh run view "$id" --log-failed`, fix through a normal PR, then ask the user how to proceed (usually a new patch version; re-tagging a published version is a user decision).
 

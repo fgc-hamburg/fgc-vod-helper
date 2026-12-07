@@ -13,7 +13,9 @@ jobs:
     name: package (${{ matrix.os }})
     strategy:
       matrix:
-        os: [macos-latest, windows-latest]
+        # macos-latest builds the Apple Silicon installer, macos-15-intel the Intel one
+        # (each Mac installer runs only on the processor it was built on).
+        os: [macos-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
