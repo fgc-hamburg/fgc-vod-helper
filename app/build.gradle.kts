@@ -111,9 +111,11 @@ compose.desktop {
             description = "Turns Twitch tournament VODs into YouTube-ready videos"
             vendor = "FGC Hamburg"
 
-            // From :app:suggestRuntimeModules; without these the packaged app can crash on a missing JDK module.
+            // From :app:suggestRuntimeModules; without these the packaged app crashes on a missing JDK module.
+            // `make verify-package` fails when a module it suggests is missing from the packaged runtime.
+            // java.net.http: every web request (Twitch, start.gg, YouTube).
             // jdk.httpserver: the local address Google's sign-in returns to (YouTube).
-            modules("java.instrument", "jdk.httpserver", "jdk.security.auth", "jdk.unsupported")
+            modules("java.instrument", "java.net.http", "jdk.httpserver", "jdk.security.auth", "jdk.unsupported")
 
             macOS {
                 bundleID = "de.fgchamburg.vodhelper"

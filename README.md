@@ -8,7 +8,7 @@ Download the latest installer from the [GitHub Releases page](https://github.com
 
 The installers are not signed yet. So the first time you open the app:
 
-- Mac: right-click the app, then click Open, then Open. Or go to System Settings → Privacy & Security → Open Anyway.
+- Mac: open the `.dmg` and drag FGC VOD Helper into Applications. Open it from Applications once; macOS says it can't verify the app, so click Done. Then go to System Settings → Privacy & Security, scroll down to "FGC VOD Helper was blocked", click Open Anyway and confirm with your password. (Since macOS 15, right-click → Open no longer skips this.)
 - Windows: on the "Windows protected your PC" screen, click More info, then Run anyway.
 
 ## Develop
